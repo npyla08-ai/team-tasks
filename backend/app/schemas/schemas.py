@@ -61,6 +61,12 @@ class StudentAccountCreateRequest(BaseModel):
     email: str | None = Field(default=None, max_length=255)
 
 
+class StudentAccountUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=200)
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    roll_number: str | None = Field(default=None, max_length=50)
+
+
 class StudentPasswordResetRequest(BaseModel):
     new_password: str = Field(min_length=2, max_length=255)
 

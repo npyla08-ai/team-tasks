@@ -25,6 +25,7 @@ from app.schemas.schemas import (
     QuizResetRequest,
     StudentAccountCreateRequest,
     StudentAccountOut,
+    StudentAccountUpdateRequest,
     StudentDashboardOut,
     StudentPasswordResetRequest,
     StudentRowStatsOut,
@@ -83,6 +84,43 @@ async def create_student_account(
         roll_number=payload.roll_number.strip() if payload.roll_number else None,
     )
     db.add(student)
+    await db.commit()
+    await db.refresh(student)
+    return StudentAccountOut.model_validate(student)
+
+
+@router.patch("/students/{student_id}", response_model=StudentAccountOut)
+async def update_student_account(
+    student_id: str,
+    payload: StudentAccountUpdateRequest,
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> StudentAccountOut:
+    res = await db.execute(
+        select(Profile).where(Profile.id == student_id, Profile.role == "student")
+    )
+    student = res.scalar_one_or_none()
+    if student is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+
+    if payload.full_name is not None:
+        student.full_name = payload.full_name.strip()
+
+    if payload.email is not None:
+        new_email = payload.email.strip().lower()
+        dup = await db.execute(
+            select(Profile.id).where(func.lower(Profile.email) == new_email, Profile.id != student_id)
+        )
+        if dup.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Another account already uses this email",
+            )
+        student.email = new_email
+
+    if payload.roll_number is not None:
+        student.roll_number = payload.roll_number.strip() or None
+
     await db.commit()
     await db.refresh(student)
     return StudentAccountOut.model_validate(student)

@@ -94,6 +94,25 @@ async def test_teacher_creates_views_resets_student_passwords_and_rbac(client: h
     assert (await client.get("/api/teacher/students", headers=stu_headers)).status_code == 403
     assert (await client.get("/api/teacher/matrix", headers=stu_headers)).status_code == 403
 
+    # Teacher edits student name, email, and roll number
+    edit_res = await client.patch(
+        f"/api/teacher/students/{stu['id']}",
+        headers=t_headers,
+        json={"full_name": "Riya Verma", "email": "riya.verma@school.edu", "roll_number": "CS-99"},
+    )
+    assert edit_res.status_code == 200, edit_res.text
+    assert edit_res.json()["full_name"] == "Riya Verma"
+    assert edit_res.json()["email"] == "riya.verma@school.edu"
+    assert edit_res.json()["roll_number"] == "CS-99"
+
+    # Duplicate email rejected
+    dup_edit = await client.patch(
+        f"/api/teacher/students/{stu['id']}",
+        headers=t_headers,
+        json={"email": "t1@class.local"},
+    )
+    assert dup_edit.status_code == 400
+
     # Teacher resets student password
     reset_res = await client.patch(
         f"/api/teacher/students/{stu['id']}/password",
@@ -103,15 +122,15 @@ async def test_teacher_creates_views_resets_student_passwords_and_rbac(client: h
     assert reset_res.status_code == 200
     assert reset_res.json()["password"] == "newpass456"
 
-    # Old password rejected; new password works
+    # Old password rejected; new password works with updated email
     old_login = await client.post(
         "/api/auth/login",
-        json={"identifier": "Riya Sharma", "password": "init123", "role": "student"},
+        json={"identifier": "riya.verma@school.edu", "password": "init123", "role": "student"},
     )
     assert old_login.status_code == 401
     new_login = await client.post(
         "/api/auth/login",
-        json={"identifier": "Riya Sharma", "password": "newpass456", "role": "student"},
+        json={"identifier": "riya.verma@school.edu", "password": "newpass456", "role": "student"},
     )
     assert new_login.status_code == 200
 

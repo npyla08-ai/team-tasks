@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, KeyRound, Trash2, UserPlus, Users } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Pencil, Trash2, UserPlus, Users } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
 import { api } from "@/lib/apiClient";
@@ -25,6 +25,13 @@ export default function ManageStudentsPage() {
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [newPasswordDraft, setNewPasswordDraft] = useState("");
   const [savingReset, setSavingReset] = useState(false);
+
+  const [editTargetId, setEditTargetId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editRoll, setEditRoll] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [tableError, setTableError] = useState<string | null>(null);
 
   const loadStudents = useCallback(async () => {
     setFetching(true);
@@ -67,20 +74,54 @@ export default function ManageStudentsPage() {
   const handleResetPassword = async (studentId: string) => {
     if (!newPasswordDraft.trim()) return;
     setSavingReset(true);
+    setTableError(null);
     try {
-      await api.resetStudentPassword(studentId, newPasswordDraft);
+      const updated = await api.resetStudentPassword(studentId, newPasswordDraft);
+      setStudents((prev) => prev.map((s) => (s.id === studentId ? updated : s)));
       setResetTargetId(null);
       setNewPasswordDraft("");
-      await loadStudents();
+    } catch (err) {
+      setTableError(err instanceof Error ? err.message : "Failed to reset password");
     } finally {
       setSavingReset(false);
+    }
+  };
+
+  const startEdit = (stu: StudentAccount) => {
+    setTableError(null);
+    setResetTargetId(null);
+    setEditTargetId(stu.id);
+    setEditName(stu.full_name);
+    setEditEmail(stu.email);
+    setEditRoll(stu.roll_number || "");
+  };
+
+  const handleSaveEdit = async (studentId: string) => {
+    if (!editName.trim() || !editEmail.trim()) {
+      setTableError("Name and email cannot be empty.");
+      return;
+    }
+    setSavingEdit(true);
+    setTableError(null);
+    try {
+      const updated = await api.updateStudentAccount(studentId, {
+        full_name: editName.trim(),
+        email: editEmail.trim(),
+        roll_number: editRoll.trim(),
+      });
+      setStudents((prev) => prev.map((s) => (s.id === studentId ? updated : s)));
+      setEditTargetId(null);
+    } catch (err) {
+      setTableError(err instanceof Error ? err.message : "Failed to update student details");
+    } finally {
+      setSavingEdit(false);
     }
   };
 
   const handleDelete = async (stu: StudentAccount) => {
     if (!window.confirm(`Remove student account for ${stu.full_name}?`)) return;
     await api.deleteStudentAccount(stu.id);
-    await loadStudents();
+    setStudents((prev) => prev.filter((s) => s.id !== stu.id));
   };
 
   if (loading || !profile) {
@@ -212,6 +253,12 @@ export default function ManageStudentsPage() {
             </button>
           </div>
 
+          {tableError && (
+            <div className="mx-6 mt-4 rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm text-rose-800">
+              {tableError}
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -226,18 +273,53 @@ export default function ManageStudentsPage() {
               <tbody className="divide-y divide-slate-100 text-sm">
                 {students.map((stu) => {
                   const shown = Boolean(visiblePwIds[stu.id]);
+                  const isEditing = editTargetId === stu.id;
                   return (
                     <tr key={stu.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 text-slate-500">{stu.roll_number || "—"}</td>
-                      <td className="py-3 px-4 font-medium text-slate-900">
-                        <Link
-                          href={`/teacher/students/${stu.id}`}
-                          className="hover:text-indigo-600"
-                        >
-                          {stu.full_name}
-                        </Link>
+                      <td className="py-3 px-4 text-slate-500">
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={editRoll}
+                            onChange={(e) => setEditRoll(e.target.value)}
+                            placeholder="Roll #"
+                            className="w-24 rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-900"
+                          />
+                        ) : (
+                          stu.roll_number || "—"
+                        )}
                       </td>
-                      <td className="py-3 px-4 text-slate-600 text-xs">{stu.email}</td>
+                      <td className="py-3 px-4 font-medium text-slate-900">
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            placeholder="Student name"
+                            className="w-44 rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
+                          />
+                        ) : (
+                          <Link
+                            href={`/teacher/students/${stu.id}`}
+                            className="hover:text-indigo-600"
+                          >
+                            {stu.full_name}
+                          </Link>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 text-xs">
+                        {isEditing ? (
+                          <input
+                            type="email"
+                            value={editEmail}
+                            onChange={(e) => setEditEmail(e.target.value)}
+                            placeholder="student@class.local"
+                            className="w-52 rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
+                          />
+                        ) : (
+                          stu.email
+                        )}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
                           <code className="px-2 py-0.5 rounded bg-slate-100 text-xs font-mono text-slate-800">
@@ -283,30 +365,60 @@ export default function ManageStudentsPage() {
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setResetTargetId(stu.id);
-                              setNewPasswordDraft("");
-                            }}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
-                          >
-                            <KeyRound className="h-3.5 w-3.5" /> Reset Password
-                          </button>
-                          <Link
-                            href={`/teacher/students/${stu.id}`}
-                            className="text-xs font-medium text-slate-600 hover:text-slate-900"
-                          >
-                            Record
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(stu)}
-                            className="p-1 text-slate-400 hover:text-rose-600"
-                            title="Delete student"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {isEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={savingEdit}
+                                onClick={() => handleSaveEdit(stu.id)}
+                                className="px-2.5 py-1 rounded bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+                              >
+                                {savingEdit ? "Saving..." : "Save"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditTargetId(null)}
+                                className="px-2 py-1 rounded border border-slate-200 text-xs text-slate-600 hover:bg-slate-100"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startEdit(stu)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-indigo-700"
+                              >
+                                <Pencil className="h-3.5 w-3.5" /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditTargetId(null);
+                                  setResetTargetId(stu.id);
+                                  setNewPasswordDraft("");
+                                }}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                              >
+                                <KeyRound className="h-3.5 w-3.5" /> Reset Password
+                              </button>
+                              <Link
+                                href={`/teacher/students/${stu.id}`}
+                                className="text-xs font-medium text-slate-600 hover:text-slate-900"
+                              >
+                                Record
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(stu)}
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                                title="Delete student"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

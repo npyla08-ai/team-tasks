@@ -219,6 +219,15 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateStudentAccount: (
+    studentId: string,
+    payload: { full_name?: string; email?: string; roll_number?: string }
+  ) =>
+    apiFetch<StudentAccount>(`/api/teacher/students/${studentId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   resetStudentPassword: (studentId: string, new_password: string) =>
     apiFetch<StudentAccount>(`/api/teacher/students/${studentId}/password`, {
       method: "PATCH",
