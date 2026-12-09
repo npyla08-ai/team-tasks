@@ -39,8 +39,56 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+async def ensure_postgres_doubts_schema() -> None:
+    """Idempotently ensure class_doubts table and notification types exist on Postgres."""
+    if not db_url.startswith("postgresql"):
+        return
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS public.class_doubts (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+                    topic_id UUID REFERENCES public.topics(id) ON DELETE SET NULL,
+                    title TEXT NOT NULL,
+                    question TEXT NOT NULL,
+                    is_resolved BOOLEAN NOT NULL DEFAULT FALSE,
+                    teacher_explanation TEXT NOT NULL DEFAULT '',
+                    answered_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+                    answered_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+        )
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_doubts_created ON public.class_doubts(created_at DESC)")
+        )
+        await conn.execute(
+            text("ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_type_check")
+        )
+        await conn.execute(
+            text(
+                """
+                ALTER TABLE public.notifications ADD CONSTRAINT notifications_type_check CHECK (
+                    type IN (
+                        'topic_published',
+                        'eod_reminder',
+                        'eod_missed',
+                        'student_stuck',
+                        'teacher_feedback',
+                        'new_doubt',
+                        'doubt_answered'
+                    )
+                )
+                """
+            )
+        )
+
+
 async def init_db() -> None:
-    """Create tables automatically when using SQLite or local DEV_MODE."""
+    """Create tables automatically when using SQLite or ensure schema updates on Postgres."""
     if db_url.startswith("sqlite"):
         async with engine.begin() as conn:
             res = await conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='topics'"))
@@ -64,3 +112,5 @@ async def init_db() -> None:
     elif settings.dev_mode:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+    else:
+        await ensure_postgres_doubts_schema()

@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -18,6 +18,26 @@ from app.services.seed import seed_demo_data
 async def _scheduled_eod_job() -> None:
     async with async_session_factory() as session:
         await run_eod_sweep(session)
+
+
+class CatchUnhandledMiddleware:
+    """Catch unhandled exceptions inside CORSMiddleware so browsers receive JSON + CORS headers."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        except Exception as exc:
+            resp = JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"detail": f"Server error ({type(exc).__name__}): {str(exc)[:240]}"},
+            )
+            await resp(scope, receive, send)
 
 
 @asynccontextmanager
@@ -53,6 +73,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Register exception catcher first so CORSMiddleware wraps it on the outside
+app.add_middleware(CatchUnhandledMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -70,15 +92,6 @@ app.include_router(notifications.router)
 app.include_router(doubts.router)
 
 
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONResponse:
-    """Return JSON 500 inside CORSMiddleware so browsers see the real error instead of CORS failure."""
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": f"Server error ({type(exc).__name__}): {str(exc)[:240]}"},
-    )
-
-
 @app.get("/")
 async def root() -> dict[str, str]:
     return {"status": "ok", "service": "ClassTrack API"}
@@ -87,19 +100,23 @@ async def root() -> dict[str, str]:
 @app.get("/api/health")
 async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str | bool | None]:
     db_connected = False
+    doubts_table_ok = False
     db_error: str | None = None
     try:
         await db.execute(text("SELECT COUNT(*) FROM profiles"))
         db_connected = True
+        await db.execute(text("SELECT COUNT(*) FROM class_doubts"))
+        doubts_table_ok = True
     except Exception as exc:
         db_error = type(exc).__name__
 
     return {
-        "status": "ok" if db_connected else "degraded",
+        "status": "ok" if (db_connected and doubts_table_ok) else "degraded",
         "dev_mode": settings.dev_mode,
         "serverless": settings.is_serverless,
         "db_scheme": settings.db_scheme,
         "db_connected": db_connected,
+        "doubts_table_ok": doubts_table_ok,
         "db_error": db_error,
     }
 
