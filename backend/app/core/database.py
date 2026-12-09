@@ -19,13 +19,15 @@ engine_kwargs: dict = {"echo": False, "future": True}
 if db_url.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
 elif db_url.startswith("postgresql"):
-    # Disable prepared statement cache for Supabase pgbouncer/transaction pooler compatibility
-    connect_args: dict = {"statement_cache_size": 0}
+    # Psycopg 3 async settings compatible with Supabase PgBouncer transaction pooler
+    connect_args: dict = {"prepare_threshold": None}
     if "supabase.com" in db_url or "supabase.co" in db_url:
-        connect_args["ssl"] = "require"
+        connect_args["sslmode"] = "require"
     engine_kwargs["connect_args"] = connect_args
     if settings.is_serverless:
         engine_kwargs["poolclass"] = NullPool
+    else:
+        engine_kwargs["pool_pre_ping"] = True
 
 engine = create_async_engine(db_url, **engine_kwargs)
 async_session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)

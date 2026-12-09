@@ -16,7 +16,7 @@
    - `backend/vercel.json` also registers a daily Vercel Cron job at `/api/cron/eod-sweep` (`0 16 * * *`).
 3. Add these **Environment Variables** in the Backend Vercel Project:
    - `DEV_MODE` = `false`
-   - `DATABASE_URL` = `postgresql+asyncpg://postgres.<PROJECT_REF>:<PASSWORD>@aws-0-<REGION>.pooler.supabase.com:6543/postgres`
+   - `DATABASE_URL` = `postgresql://postgres.<PROJECT_REF>:<PASSWORD>@aws-0-<REGION>.pooler.supabase.com:6543/postgres`
    - `TEACHER_INVITE_CODE` = `<your-private-teacher-secret>`
    - `CRON_SECRET` = `<random-32-char-secret>`
    - `CORS_ORIGINS` = `https://<your-frontend-project>.vercel.app` (update once Step 3 finishes)

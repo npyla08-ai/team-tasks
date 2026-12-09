@@ -30,16 +30,19 @@ class Settings(BaseSettings):
     def normalized_database_url(self) -> str:
         url = self.database_url.strip()
         if url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql+asyncpg://", 1)
-        elif url.startswith("postgresql://") and "+asyncpg" not in url:
-            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+            url = url.replace("postgres://", "postgresql+psycopg://", 1)
+        elif url.startswith("postgresql+asyncpg://"):
+            url = url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
+        elif url.startswith("postgresql://") and "+psycopg" not in url:
+            url = url.replace("postgresql://", "postgresql+psycopg://", 1)
 
-        if url.startswith("postgresql+asyncpg://"):
+        if url.startswith("postgresql+psycopg://"):
             parts = urlsplit(url)
-            unsupported_for_asyncpg = {"sslmode", "pgbouncer", "connection_limit", "pool_timeout", "supa"}
+            unsupported = {"pgbouncer", "connection_limit", "pool_timeout", "supa", "sslmode"}
             filtered_qs = [
-                (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
-                if k.lower() not in unsupported_for_asyncpg
+                (k, v)
+                for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                if k.lower() not in unsupported
             ]
             url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment))
         return url
