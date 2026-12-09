@@ -1,0 +1,309 @@
+from datetime import date, timedelta
+import os
+import tempfile
+
+import httpx
+import pytest
+import pytest_asyncio
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+# Force isolated test DB before importing app modules
+_TEST_DB_FILE = os.path.join(tempfile.gettempdir(), "class_tracker_test_v2.db")
+if os.path.exists(_TEST_DB_FILE):
+    os.remove(_TEST_DB_FILE)
+
+os.environ["DEV_MODE"] = "true"
+os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB_FILE}"
+
+from app.core.config import Settings  # noqa: E402
+from app.core.database import Base, get_db  # noqa: E402
+from app.core.time_utils import utcnow  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models.db_models import Topic  # noqa: E402
+from app.services.eod_tracker import run_eod_sweep  # noqa: E402
+
+
+@pytest_asyncio.fixture()
+async def test_session_factory():
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{_TEST_DB_FILE}",
+        connect_args={"check_same_thread": False},
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+
+    factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+    async def override_get_db():
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+    yield factory
+    app.dependency_overrides.clear()
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture()
+async def client(test_session_factory):
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+
+async def _register_teacher(client: httpx.AsyncClient, email: str, name: str, password: str) -> dict:
+    resp = await client.post(
+        "/api/auth/teacher-register",
+        json={"full_name": name, "email": email, "password": password, "invite_code": "TEACH-2026"},
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+@pytest.mark.asyncio
+async def test_teacher_creates_views_resets_student_passwords_and_rbac(client: httpx.AsyncClient):
+    t_auth = await _register_teacher(client, "t1@class.local", "Prof. One", "tpass1")
+    t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+    # Teacher creates student using only name + password
+    stu_create = await client.post(
+        "/api/teacher/students",
+        headers=t_headers,
+        json={"full_name": "Riya Sharma", "password": "init123", "roll_number": "CS-10"},
+    )
+    assert stu_create.status_code == 201, stu_create.text
+    stu = stu_create.json()
+    assert stu["password"] == "init123"
+
+    # Teacher can list students and see saved passwords
+    roster = await client.get("/api/teacher/students", headers=t_headers)
+    assert roster.status_code == 200
+    assert roster.json()[0]["password"] == "init123"
+
+    # Student logs in by name + password (no JWT, DB session token)
+    login_res = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Riya Sharma", "password": "init123", "role": "student"},
+    )
+    assert login_res.status_code == 200
+    stu_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+    # Student cannot access teacher endpoints
+    assert (await client.get("/api/teacher/students", headers=stu_headers)).status_code == 403
+    assert (await client.get("/api/teacher/matrix", headers=stu_headers)).status_code == 403
+
+    # Teacher resets student password
+    reset_res = await client.patch(
+        f"/api/teacher/students/{stu['id']}/password",
+        headers=t_headers,
+        json={"new_password": "newpass456"},
+    )
+    assert reset_res.status_code == 200
+    assert reset_res.json()["password"] == "newpass456"
+
+    # Old password rejected; new password works
+    old_login = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Riya Sharma", "password": "init123", "role": "student"},
+    )
+    assert old_login.status_code == 401
+    new_login = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Riya Sharma", "password": "newpass456", "role": "student"},
+    )
+    assert new_login.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_edit_topic_quiz_and_reset_student_attempt(client: httpx.AsyncClient):
+    t_auth = await _register_teacher(client, "t2@class.local", "Prof. Two", "tpass2")
+    t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+    await client.post(
+        "/api/teacher/students",
+        headers=t_headers,
+        json={"full_name": "Kabir Mehta", "password": "k123", "roll_number": "CS-11"},
+    )
+    s_login = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Kabir Mehta", "password": "k123", "role": "student"},
+    )
+    s_headers = {"Authorization": f"Bearer {s_login.json()['access_token']}"}
+
+    # Teacher creates draft topic without EOD cutoff
+    created = await client.post(
+        "/api/topics",
+        headers=t_headers,
+        json={
+            "title": "Draft Topic",
+            "description": "Initial desc",
+            "topic_date": str(date.today()),
+            "eod_deadline": None,
+            "work_items": [{"id": "w1", "label": "Task 1"}],
+            "is_published": False,
+            "questions": [
+                {
+                    "prompt": "Old Q?",
+                    "question_type": "mcq",
+                    "options": ["A", "B"],
+                    "correct_answer": "A",
+                    "explanation": "A is right.",
+                    "points": 1,
+                    "order_index": 0,
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201
+    topic_id = created.json()["id"]
+
+    # Teacher edits topic tasks, quiz questions, and publishes
+    edited = await client.patch(
+        f"/api/topics/{topic_id}",
+        headers=t_headers,
+        json={
+            "title": "Updated Topic: Trees",
+            "work_items": [{"id": "w1", "label": "Read tree traversal notes"}],
+            "is_published": True,
+            "questions": [
+                {
+                    "prompt": "Which traversal uses a stack / recursion?",
+                    "question_type": "mcq",
+                    "options": ["BFS", "DFS"],
+                    "correct_answer": "DFS",
+                    "explanation": "DFS uses call stack or explicit stack.",
+                    "points": 2,
+                    "order_index": 0,
+                }
+            ],
+        },
+    )
+    assert edited.status_code == 200
+    assert edited.json()["title"] == "Updated Topic: Trees"
+    q_id = edited.json()["questions"][0]["id"]
+
+    # Student checks work item & submits WRONG answer
+    await client.put(
+        f"/api/topics/{topic_id}/work-items",
+        headers=s_headers,
+        json={"completed_work_item_ids": ["w1"]},
+    )
+    sub1 = await client.post(
+        f"/api/topics/{topic_id}/submit-quiz",
+        headers=s_headers,
+        json={"answers": {q_id: "BFS"}, "confidence": "need_review", "doubt_note": "Mixed up BFS/DFS"},
+    )
+    assert sub1.status_code == 200
+    assert sub1.json()["progress"]["quiz_score"] == 0
+
+    # Teacher inspects topic submissions and resets student's quiz
+    subs = await client.get(f"/api/teacher/topics/{topic_id}/submissions", headers=t_headers)
+    assert subs.status_code == 200
+    assert len(subs.json()) == 1
+    assert subs.json()[0]["quiz_score"] == 0
+    stu_id = subs.json()[0]["student_id"]
+
+    reset = await client.post(
+        f"/api/teacher/topics/{topic_id}/students/{stu_id}/reset-quiz",
+        headers=t_headers,
+        json={"remark": "Review DFS vs BFS and retry!"},
+    )
+    assert reset.status_code == 200
+    assert reset.json()["status"] == "in_progress"
+    assert reset.json()["submitted_at"] is None
+
+    # Student receives notification and can submit a fresh attempt
+    notifs = (await client.get("/api/notifications", headers=s_headers)).json()
+    assert any("Quiz Reset" in n["title"] for n in notifs["items"])
+
+    topic_after_reset = (await client.get(f"/api/topics/{topic_id}", headers=s_headers)).json()
+    assert topic_after_reset["my_graded_details"] is None
+
+    sub2 = await client.post(
+        f"/api/topics/{topic_id}/submit-quiz",
+        headers=s_headers,
+        json={"answers": {q_id: "DFS"}, "confidence": "got_it"},
+    )
+    assert sub2.status_code == 200
+    assert sub2.json()["progress"]["quiz_score"] == 2
+    assert sub2.json()["progress"]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_optional_eod_shows_pending_after_24h_without_marking_missed(
+    client: httpx.AsyncClient, test_session_factory
+):
+    t_auth = await _register_teacher(client, "t3@class.local", "Prof. Three", "tpass3")
+    t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+    await client.post(
+        "/api/teacher/students",
+        headers=t_headers,
+        json={"full_name": "Pending Student", "password": "p123"},
+    )
+
+    # Create published topic with NO EOD cutoff
+    created = await client.post(
+        "/api/topics",
+        headers=t_headers,
+        json={
+            "title": "Flexible Topic",
+            "topic_date": str(date.today() - timedelta(days=2)),
+            "eod_deadline": None,
+            "work_items": [],
+            "is_published": True,
+            "questions": [],
+        },
+    )
+    topic_id = created.json()["id"]
+
+    # Backdate published_at to 26 hours ago
+    now = utcnow()
+    async with test_session_factory() as db:
+        await db.execute(
+            update(Topic).where(Topic.id == topic_id).values(published_at=now - timedelta(hours=26))
+        )
+        await db.commit()
+        sweep = await run_eod_sweep(db, now=now)
+
+    # Should NOT mark missed (no strict EOD deadline), should send gentle >24h reminder
+    assert sweep.marked_missed == 0
+    assert sweep.reminders_sent == 1
+
+    # Teacher matrix shows student as pending & overdue_24h == True
+    matrix = (await client.get("/api/teacher/matrix", headers=t_headers)).json()
+    assert matrix["topics"][0]["overdue_24h_count"] == 1
+    cell = matrix["students"][0]["cells"][topic_id]
+    assert cell["status"] == "not_started"
+    assert cell["is_overdue_24h"] is True
+
+
+@pytest.mark.asyncio
+async def test_vercel_cron_endpoint_and_postgres_url_normalization(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("CRON_SECRET", "super-secret-cron")
+    get_settings.cache_clear()
+    try:
+        unauth = await client.get("/api/cron/eod-sweep")
+        assert unauth.status_code == 401
+
+        auth = await client.get(
+            "/api/cron/eod-sweep",
+            headers={"Authorization": "Bearer super-secret-cron"},
+        )
+        assert auth.status_code == 200
+        assert "topics_checked" in auth.json()
+
+        pg_settings = Settings(
+            database_url="postgres://user:pw@aws-0-us.pooler.supabase.com:6543/postgres",
+            dev_mode=False,
+        )
+        assert pg_settings.normalized_database_url.startswith("postgresql+asyncpg://")
+    finally:
+        monkeypatch.delenv("CRON_SECRET", raising=False)
+        get_settings.cache_clear()

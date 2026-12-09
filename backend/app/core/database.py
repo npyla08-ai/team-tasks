@@ -1,0 +1,61 @@
+from collections.abc import AsyncGenerator
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
+
+from app.core.config import get_settings
+
+
+class Base(DeclarativeBase):
+    """Base declarative class for all ORM models."""
+
+
+settings = get_settings()
+db_url = settings.normalized_database_url
+
+engine_kwargs: dict = {"echo": False, "future": True}
+if db_url.startswith("sqlite"):
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+elif db_url.startswith("postgresql"):
+    # Disable prepared statement cache for Supabase pgbouncer/transaction pooler compatibility
+    engine_kwargs["connect_args"] = {"statement_cache_size": 0}
+    if settings.is_serverless:
+        engine_kwargs["poolclass"] = NullPool
+
+engine = create_async_engine(db_url, **engine_kwargs)
+async_session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    """Yield an async database session."""
+    async with async_session_factory() as session:
+        yield session
+
+
+async def init_db() -> None:
+    """Create tables automatically when using SQLite or local DEV_MODE."""
+    if db_url.startswith("sqlite"):
+        async with engine.begin() as conn:
+            res = await conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='topics'"))
+            has_topics = res.scalar_one_or_none() is not None
+            if has_topics:
+                cols_res = await conn.execute(text("PRAGMA table_info(topics)"))
+                cols = {row[1]: row for row in cols_res.fetchall()}
+                needs_reset = (
+                    "published_at" not in cols
+                    or (cols.get("eod_deadline") is not None and cols["eod_deadline"][3] == 1)
+                )
+                prof_cols_res = await conn.execute(text("PRAGMA table_info(profiles)"))
+                prof_cols = {row[1]: row for row in prof_cols_res.fetchall()}
+                if "password" not in prof_cols:
+                    needs_reset = True
+
+                if needs_reset:
+                    await conn.run_sync(Base.metadata.drop_all)
+
+            await conn.run_sync(Base.metadata.create_all)
+    elif settings.dev_mode:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
