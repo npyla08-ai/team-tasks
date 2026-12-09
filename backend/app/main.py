@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -54,6 +55,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"https://team-tasks.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -72,11 +74,22 @@ async def root() -> dict[str, str]:
 
 
 @app.get("/api/health")
-async def health_check() -> dict[str, str | bool]:
+async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str | bool | None]:
+    db_connected = False
+    db_error: str | None = None
+    try:
+        await db.execute(text("SELECT COUNT(*) FROM profiles"))
+        db_connected = True
+    except Exception as exc:
+        db_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+
     return {
-        "status": "ok",
+        "status": "ok" if db_connected else "degraded",
         "dev_mode": settings.dev_mode,
         "serverless": settings.is_serverless,
+        "db_scheme": settings.db_scheme,
+        "db_connected": db_connected,
+        "db_error": db_error,
     }
 
 

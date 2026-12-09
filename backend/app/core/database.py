@@ -20,7 +20,10 @@ if db_url.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
 elif db_url.startswith("postgresql"):
     # Disable prepared statement cache for Supabase pgbouncer/transaction pooler compatibility
-    engine_kwargs["connect_args"] = {"statement_cache_size": 0}
+    connect_args: dict = {"statement_cache_size": 0}
+    if "supabase.com" in db_url or "supabase.co" in db_url:
+        connect_args["ssl"] = "require"
+    engine_kwargs["connect_args"] = connect_args
     if settings.is_serverless:
         engine_kwargs["poolclass"] = NullPool
 
