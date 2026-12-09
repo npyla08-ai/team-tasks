@@ -66,6 +66,11 @@ app.include_router(teacher.router)
 app.include_router(notifications.router)
 
 
+@app.get("/")
+async def root() -> dict[str, str]:
+    return {"status": "ok", "service": "ClassTrack API"}
+
+
 @app.get("/api/health")
 async def health_check() -> dict[str, str | bool]:
     return {
