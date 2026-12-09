@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time_utils import utcnow
 from app.models.db_models import (
+    ClassDoubt,
     Notification,
     Profile,
     QuizQuestion,
@@ -247,5 +248,25 @@ async def seed_demo_data(db: AsyncSession) -> None:
             related_topic_id=t2.id,
         )
     )
+
+    db.add_all([
+        ClassDoubt(
+            student_id=student_objs[2].id,
+            topic_id=t2.id,
+            title="Why does recursion need extra stack memory compared to a loop?",
+            question="I understand the base case stops recursion, but why does recursive binary search use O(log N) space while an iterative loop uses O(1)?",
+            is_resolved=False,
+        ),
+        ClassDoubt(
+            student_id=student_objs[3].id,
+            topic_id=t1.id,
+            title="How to handle duplicate triplets in Two-Pointer 3Sum?",
+            question="When sorting the array first, do we skip duplicate values only for the outer loop or also when moving left and right pointers?",
+            is_resolved=True,
+            teacher_explanation="Skip duplicates on all three pointers! After finding a valid triplet, increment left past any equal elements and decrement right past any equal elements, as well as skipping duplicate outer i values.",
+            answered_by=teacher.id,
+            answered_at=now - timedelta(hours=2),
+        ),
+    ])
 
     await db.commit()

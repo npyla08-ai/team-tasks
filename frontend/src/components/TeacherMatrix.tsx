@@ -9,6 +9,7 @@ import {
   Clock,
   Edit3,
   Eye,
+  HelpCircle,
   PlusCircle,
   RefreshCw,
   Send,
@@ -149,6 +150,13 @@ export function TeacherMatrix({ matrix, onRefresh }: TeacherMatrixProps) {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Link
+            href="/doubts"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-indigo-200 bg-indigo-50 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
+          >
+            <HelpCircle className="h-4 w-4" />
+            Class Doubts Board
+          </Link>
           <Link
             href="/teacher/students"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"

@@ -8,6 +8,7 @@ import {
   BookOpen,
   CheckCheck,
   GraduationCap,
+  HelpCircle,
   LayoutDashboard,
   LogOut,
   PlusCircle,
@@ -95,11 +96,13 @@ export function AppShell({ profile, children }: AppShellProps) {
     profile.role === "teacher"
       ? [
           { href: "/dashboard", label: "Class Matrix & Tasks", icon: LayoutDashboard },
+          { href: "/doubts", label: "Doubts & Q&A", icon: HelpCircle },
           { href: "/teacher/students", label: "Manage Students", icon: Users },
           { href: "/teacher/topics/new", label: "New Daily Task", icon: PlusCircle },
         ]
       : [
           { href: "/dashboard", label: "Daily Topics", icon: BookOpen },
+          { href: "/doubts", label: "Doubts & Q&A", icon: HelpCircle },
           { href: "/progress", label: "My Record", icon: UserCheck },
         ];
 

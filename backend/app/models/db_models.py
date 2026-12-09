@@ -143,7 +143,7 @@ class Notification(Base):
     )
     type: Mapped[str] = mapped_column(
         String(30), nullable=False
-    )  # topic_published | eod_reminder | eod_missed | student_stuck | teacher_feedback
+    )  # topic_published | eod_reminder | eod_missed | student_stuck | teacher_feedback | new_doubt | doubt_answered
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     link_path: Mapped[str] = mapped_column(String(255), default="/dashboard", nullable=False)
@@ -151,4 +151,25 @@ class Notification(Base):
         Uuid(as_uuid=False), ForeignKey("topics.id", ondelete="SET NULL"), nullable=True
     )
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class ClassDoubt(Base):
+    __tablename__ = "class_doubts"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid_str)
+    student_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    topic_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("topics.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    is_resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    teacher_explanation: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    answered_by: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)

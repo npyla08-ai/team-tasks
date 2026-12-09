@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.database import async_session_factory, get_db, init_db
-from app.routers import auth, notifications, progress, teacher, topics
+from app.routers import auth, doubts, notifications, progress, teacher, topics
 from app.schemas.schemas import EodSweepResultOut
 from app.services.eod_tracker import run_eod_sweep
 from app.services.seed import seed_demo_data
@@ -66,6 +66,7 @@ app.include_router(topics.router)
 app.include_router(progress.router)
 app.include_router(teacher.router)
 app.include_router(notifications.router)
+app.include_router(doubts.router)
 
 
 @app.get("/")

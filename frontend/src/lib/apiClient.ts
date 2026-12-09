@@ -1,4 +1,5 @@
 import type {
+  ClassDoubt,
   ConfidenceType,
   DemoAccount,
   EodSweepResult,
@@ -269,4 +270,24 @@ export const api = {
 
   markAllNotificationsRead: () =>
     apiFetch<void>("/api/notifications/read-all", { method: "POST" }),
+
+  listDoubts: () => apiFetch<ClassDoubt[]>("/api/doubts"),
+
+  createDoubt: (payload: { title: string; question: string; topic_id?: string | null }) =>
+    apiFetch<ClassDoubt>("/api/doubts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  explainDoubt: (
+    doubtId: string,
+    payload: { teacher_explanation: string; is_resolved: boolean }
+  ) =>
+    apiFetch<ClassDoubt>(`/api/doubts/${doubtId}/explain`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteDoubt: (doubtId: string) =>
+    apiFetch<void>(`/api/doubts/${doubtId}`, { method: "DELETE" }),
 };

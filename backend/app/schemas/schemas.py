@@ -334,3 +334,31 @@ class EodSweepResultOut(BaseModel):
     marked_missed: int
     reminders_sent: int
     topics_checked: int
+
+
+# --- Class Doubts & Q&A Board ---
+class DoubtCreateRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=255)
+    question: str = Field(min_length=2, max_length=4000)
+    topic_id: str | None = None
+
+
+class DoubtExplainRequest(BaseModel):
+    teacher_explanation: str = Field(min_length=1, max_length=4000)
+    is_resolved: bool = True
+
+
+class DoubtOut(BaseModel):
+    id: str
+    student_id: str
+    student_name: str
+    student_roll_number: str | None = None
+    topic_id: str | None = None
+    topic_title: str | None = None
+    title: str
+    question: str
+    is_resolved: bool
+    teacher_explanation: str
+    answered_by_name: str | None = None
+    answered_at: datetime | None = None
+    created_at: datetime

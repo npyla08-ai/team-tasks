@@ -83,7 +83,15 @@ CREATE TABLE IF NOT EXISTS public.notifications (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     recipient_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     type TEXT NOT NULL CHECK (
-        type IN ('topic_published', 'eod_reminder', 'eod_missed', 'student_stuck', 'teacher_feedback')
+        type IN (
+            'topic_published',
+            'eod_reminder',
+            'eod_missed',
+            'student_stuck',
+            'teacher_feedback',
+            'new_doubt',
+            'doubt_answered'
+        )
     ),
     title TEXT NOT NULL,
     body TEXT NOT NULL,
@@ -99,3 +107,19 @@ CREATE INDEX IF NOT EXISTS idx_progress_student ON public.student_topic_progress
 CREATE INDEX IF NOT EXISTS idx_progress_topic ON public.student_topic_progress(topic_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON public.notifications(recipient_id, is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON public.user_sessions(user_id);
+
+-- 8. Class Doubts & Questions Board (visible to all students & teachers)
+CREATE TABLE IF NOT EXISTS public.class_doubts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    topic_id UUID REFERENCES public.topics(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    question TEXT NOT NULL,
+    is_resolved BOOLEAN NOT NULL DEFAULT FALSE,
+    teacher_explanation TEXT NOT NULL DEFAULT '',
+    answered_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    answered_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_doubts_created ON public.class_doubts(created_at DESC);

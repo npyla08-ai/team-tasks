@@ -328,3 +328,86 @@ async def test_vercel_cron_endpoint_and_postgres_url_normalization(
     finally:
         monkeypatch.delenv("CRON_SECRET", raising=False)
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_class_doubts_board_visibility_and_teacher_explanation(client: httpx.AsyncClient):
+    t_auth = await _register_teacher(client, "t4@class.local", "Prof. Four", "tpass4")
+    t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+    await client.post(
+        "/api/teacher/students",
+        headers=t_headers,
+        json={"full_name": "Ananya Rao", "password": "a123", "roll_number": "CS-21"},
+    )
+    await client.post(
+        "/api/teacher/students",
+        headers=t_headers,
+        json={"full_name": "Vikram Das", "password": "v123", "roll_number": "CS-22"},
+    )
+
+    s1_login = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Ananya Rao", "password": "a123", "role": "student"},
+    )
+    s2_login = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Vikram Das", "password": "v123", "role": "student"},
+    )
+    s1_headers = {"Authorization": f"Bearer {s1_login.json()['access_token']}"}
+    s2_headers = {"Authorization": f"Bearer {s2_login.json()['access_token']}"}
+
+    # Student 1 posts a doubt while professor is away
+    post_res = await client.post(
+        "/api/doubts",
+        headers=s1_headers,
+        json={
+            "title": "Why is merge sort O(N log N)?",
+            "question": "How do the log N levels combine with O(N) merging per level?",
+        },
+    )
+    assert post_res.status_code == 201, post_res.text
+    doubt = post_res.json()
+    assert doubt["student_name"] == "Ananya Rao"
+    assert doubt["student_roll_number"] == "CS-21"
+    assert doubt["is_resolved"] is False
+
+    # Student 2 (classmate) can view Ananya's doubt & name
+    s2_list = await client.get("/api/doubts", headers=s2_headers)
+    assert s2_list.status_code == 200
+    assert len(s2_list.json()) == 1
+    assert s2_list.json()[0]["student_name"] == "Ananya Rao"
+
+    # Student 2 cannot explain or delete Ananya's doubt
+    assert (
+        await client.patch(
+            f"/api/doubts/{doubt['id']}/explain",
+            headers=s2_headers,
+            json={"teacher_explanation": "Hack"},
+        )
+    ).status_code == 403
+    assert (await client.delete(f"/api/doubts/{doubt['id']}", headers=s2_headers)).status_code == 403
+
+    # Teacher sees notification & explains the doubt on arrival
+    t_notifs = (await client.get("/api/notifications", headers=t_headers)).json()
+    assert any(n["type"] == "new_doubt" and "Ananya Rao" in n["title"] for n in t_notifs["items"])
+
+    explain_res = await client.patch(
+        f"/api/doubts/{doubt['id']}/explain",
+        headers=t_headers,
+        json={
+            "teacher_explanation": "Each of the log2(N) recursion levels merges N total elements, so N * log N.",
+            "is_resolved": True,
+        },
+    )
+    assert explain_res.status_code == 200, explain_res.text
+    explained = explain_res.json()
+    assert explained["is_resolved"] is True
+    assert explained["answered_by_name"] == "Prof. Four"
+
+    # Student 1 gets notification and Student 2 also sees the explanation
+    s1_notifs = (await client.get("/api/notifications", headers=s1_headers)).json()
+    assert any(n["type"] == "doubt_answered" for n in s1_notifs["items"])
+    s2_after = (await client.get("/api/doubts", headers=s2_headers)).json()
+    assert s2_after[0]["is_resolved"] is True
+    assert "log2(N)" in s2_after[0]["teacher_explanation"]

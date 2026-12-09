@@ -232,3 +232,19 @@ export interface EodSweepResult {
   reminders_sent: number;
   topics_checked: number;
 }
+
+export interface ClassDoubt {
+  id: string;
+  student_id: string;
+  student_name: string;
+  student_roll_number: string | null;
+  topic_id: string | null;
+  topic_title: string | null;
+  title: string;
+  question: string;
+  is_resolved: boolean;
+  teacher_explanation: string;
+  answered_by_name: string | null;
+  answered_at: string | null;
+  created_at: string;
+}
