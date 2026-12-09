@@ -16,17 +16,21 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [inviteCode, setInviteCode] = useState("TEACH-2026");
+  const [inviteCode, setInviteCode] = useState(
+    process.env.NEXT_PUBLIC_DEV_MODE === "false" ? "" : "TEACH-2026"
+  );
 
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .listDemoAccounts()
-      .then(setDemoAccounts)
-      .catch(() => {});
+    if (process.env.NEXT_PUBLIC_DEV_MODE !== "false") {
+      api
+        .listDemoAccounts()
+        .then(setDemoAccounts)
+        .catch(() => {});
+    }
   }, []);
 
   const handleQuickDemoLogin = async (acc: DemoAccount) => {

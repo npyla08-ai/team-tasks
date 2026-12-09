@@ -12,7 +12,7 @@ import type { StudentDashboard, TeacherMatrix as TeacherMatrixType } from "@/lib
 import { useAuth } from "@/lib/useAuth";
 
 export default function DashboardPage() {
-  const { profile, loading } = useAuth();
+  const { profile, loading, authError } = useAuth();
   const [matrix, setMatrix] = useState<TeacherMatrixType | null>(null);
   const [studentDash, setStudentDash] = useState<StudentDashboard | null>(null);
   const [fetching, setFetching] = useState(true);
@@ -36,6 +36,23 @@ export default function DashboardPage() {
       loadData();
     }
   }, [profile, loadData]);
+
+  if (authError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50">
+        <div className="max-w-md w-full bg-white rounded-xl border border-rose-200 p-6 space-y-4 text-center">
+          <div className="text-base font-bold text-rose-800">Connection Error</div>
+          <p className="text-sm text-slate-600">{authError}</p>
+          <Link
+            href="/login"
+            className="inline-block px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
+          >
+            Go to Login
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (loading || !profile) {
     return (

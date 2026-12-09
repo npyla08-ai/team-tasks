@@ -16,7 +16,7 @@ import type {
   WorkItem,
 } from "./types";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8005";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8005";
 const TOKEN_KEY = "class_tracker_session_token";
 
 export function getStoredToken(): string | null {
