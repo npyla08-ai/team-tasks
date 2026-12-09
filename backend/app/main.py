@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,6 +68,15 @@ app.include_router(progress.router)
 app.include_router(teacher.router)
 app.include_router(notifications.router)
 app.include_router(doubts.router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    """Return JSON 500 inside CORSMiddleware so browsers see the real error instead of CORS failure."""
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": f"Server error ({type(exc).__name__}): {str(exc)[:240]}"},
+    )
 
 
 @app.get("/")

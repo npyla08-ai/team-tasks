@@ -22,6 +22,7 @@ export default function DoubtsBoardPage() {
   const [doubts, setDoubts] = useState<ClassDoubt[]>([]);
   const [topics, setTopics] = useState<TopicSummary[]>([]);
   const [fetching, setFetching] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [filterTab, setFilterTab] = useState<"all" | "open" | "resolved" | "mine">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -41,6 +42,7 @@ export default function DoubtsBoardPage() {
   const loadData = useCallback(async () => {
     if (!profile) return;
     setFetching(true);
+    setLoadError(null);
     try {
       const [doubtsData, topicsData] = await Promise.all([
         api.listDoubts(),
@@ -48,6 +50,8 @@ export default function DoubtsBoardPage() {
       ]);
       setDoubts(doubtsData);
       setTopics(topicsData);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load class doubts");
     } finally {
       setFetching(false);
     }
@@ -326,6 +330,11 @@ export default function DoubtsBoardPage() {
         </div>
 
         {/* Doubts List */}
+        {loadError && (
+          <div className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-800">
+            {loadError}
+          </div>
+        )}
         {fetching ? (
           <div className="py-16 text-center text-sm text-slate-500">Loading class doubts...</div>
         ) : filteredDoubts.length === 0 ? (

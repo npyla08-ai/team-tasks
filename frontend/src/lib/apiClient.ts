@@ -83,9 +83,10 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...init,
       headers,
     });
-  } catch {
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "Network error";
     throw new Error(
-      `Cannot reach backend (${API_URL}). Verify NEXT_PUBLIC_API_URL on Frontend and CORS_ORIGINS on Backend.`
+      `Cannot reach backend (${API_URL}${path}): ${reason}. Verify NEXT_PUBLIC_API_URL and CORS_ORIGINS.`
     );
   }
 
