@@ -16,7 +16,9 @@ import type {
   WorkItem,
 } from "./types";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8005";
+export const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8005"
+).replace(/\/+$/, "");
 const TOKEN_KEY = "class_tracker_session_token";
 
 export function getStoredToken(): string | null {
@@ -51,10 +53,17 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers,
+    });
+  } catch {
+    throw new Error(
+      `Cannot reach backend (${API_URL}). Verify NEXT_PUBLIC_API_URL on Frontend and CORS_ORIGINS on Backend.`
+    );
+  }
 
   if (res.status === 204) {
     return undefined as T;
