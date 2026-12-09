@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import traceback
+from urllib.parse import urlsplit
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -74,22 +76,37 @@ async def root() -> dict[str, str]:
 
 
 @app.get("/api/health")
-async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str | bool | None]:
+async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str | bool | int | None]:
     db_connected = False
     db_error: str | None = None
+    db_trace: str | None = None
+
+    parsed = urlsplit(settings.normalized_database_url)
+    host = parsed.hostname or ""
+    host_parts = host.split(".")
+    masked_host = (
+        f"{host_parts[0][:4]}***.{'.'.join(host_parts[1:])}"
+        if len(host_parts) > 1
+        else host[:4]
+    )
+
     try:
         await db.execute(text("SELECT COUNT(*) FROM profiles"))
         db_connected = True
     except Exception as exc:
         db_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+        db_trace = traceback.format_exc()[-500:]
 
     return {
         "status": "ok" if db_connected else "degraded",
         "dev_mode": settings.dev_mode,
         "serverless": settings.is_serverless,
         "db_scheme": settings.db_scheme,
+        "db_host": masked_host,
+        "db_port": parsed.port,
         "db_connected": db_connected,
         "db_error": db_error,
+        "db_trace": db_trace,
     }
 
 
