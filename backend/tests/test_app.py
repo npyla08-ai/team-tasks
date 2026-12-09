@@ -300,11 +300,11 @@ async def test_vercel_cron_endpoint_and_postgres_url_normalization(
         assert "topics_checked" in auth.json()
 
         pg_settings = Settings(
-            database_url="postgres://user:pw@aws-0-us.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=require",
+            database_url="postgres://postgres.abc:my@pass#082926@aws-0-us.pooler.supabase.com:6543/postgres?pgbouncer=true&sslmode=require",
             dev_mode=False,
         )
         assert pg_settings.normalized_database_url == (
-            "postgresql+psycopg://user:pw@aws-0-us.pooler.supabase.com:6543/postgres"
+            "postgresql+psycopg://postgres.abc:my%40pass%23082926@aws-0-us.pooler.supabase.com:6543/postgres"
         )
     finally:
         monkeypatch.delenv("CRON_SECRET", raising=False)

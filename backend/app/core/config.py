@@ -1,8 +1,34 @@
 from functools import lru_cache
 import os
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _encode_userinfo_in_db_url(url: str) -> str:
+    """Safely percent-encode special characters (like '@', '#', ':') in DB passwords."""
+    if "://" not in url or "@" not in url:
+        return url
+    scheme, rest = url.split("://", 1)
+    if "/" in rest:
+        authority, path_and_query = rest.split("/", 1)
+        suffix = f"/{path_and_query}"
+    else:
+        authority, suffix = rest, ""
+
+    if "@" not in authority:
+        return url
+
+    userinfo, hostport = authority.rsplit("@", 1)
+    if ":" in userinfo:
+        username, password = userinfo.split(":", 1)
+        safe_user = quote(unquote(username), safe="")
+        safe_pass = quote(unquote(password), safe="")
+        encoded_userinfo = f"{safe_user}:{safe_pass}"
+    else:
+        encoded_userinfo = quote(unquote(userinfo), safe="")
+
+    return f"{scheme}://{encoded_userinfo}@{hostport}{suffix}"
 
 
 class Settings(BaseSettings):
@@ -37,6 +63,7 @@ class Settings(BaseSettings):
             url = url.replace("postgresql://", "postgresql+psycopg://", 1)
 
         if url.startswith("postgresql+psycopg://"):
+            url = _encode_userinfo_in_db_url(url)
             parts = urlsplit(url)
             unsupported = {"pgbouncer", "connection_limit", "pool_timeout", "supa", "sslmode"}
             filtered_qs = [
