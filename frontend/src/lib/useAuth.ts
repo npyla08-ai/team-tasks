@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { api, API_URL, ApiError, getStoredToken, setStoredToken } from "./apiClient";
+import {
+  api,
+  API_URL,
+  ApiError,
+  getCachedProfile,
+  getStoredToken,
+  setStoredToken,
+} from "./apiClient";
 import type { Profile } from "./types";
 
 export function useAuth(requiredRole?: "teacher" | "student") {
@@ -20,6 +27,18 @@ export function useAuth(requiredRole?: "teacher" | "student") {
       return () => {
         active = false;
       };
+    }
+
+    const cached = getCachedProfile();
+    if (cached) {
+      if (requiredRole && cached.role !== requiredRole) {
+        router.replace("/dashboard");
+        return () => {
+          active = false;
+        };
+      }
+      setProfile(cached);
+      setLoading(false);
     }
 
     api
@@ -40,11 +59,13 @@ export function useAuth(requiredRole?: "teacher" | "student") {
           router.replace("/login");
           return;
         }
-        setAuthError(
-          `Unable to reach backend (${API_URL}): ${
-            err instanceof Error ? err.message : "Network or CORS error"
-          }`
-        );
+        if (!cached) {
+          setAuthError(
+            `Unable to reach backend (${API_URL}): ${
+              err instanceof Error ? err.message : "Network or CORS error"
+            }`
+          );
+        }
         setLoading(false);
       });
 

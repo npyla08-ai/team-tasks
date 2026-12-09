@@ -16,6 +16,7 @@ import { api } from "@/lib/apiClient";
 import type {
   ConfidenceType,
   GradedDetail,
+  ProgressRecord,
   QuizQuestionStudent,
   TopicDetail,
 } from "@/lib/types";
@@ -23,10 +24,10 @@ import { StatusBadge } from "./StatusBadge";
 
 interface StudentTopicWorkspaceProps {
   topic: TopicDetail;
-  onUpdated: () => Promise<void>;
+  onProgressUpdated: (progress: ProgressRecord, gradedDetails?: GradedDetail[] | null) => void;
 }
 
-export function StudentTopicWorkspace({ topic, onUpdated }: StudentTopicWorkspaceProps) {
+export function StudentTopicWorkspace({ topic, onProgressUpdated }: StudentTopicWorkspaceProps) {
   const [checkedIds, setCheckedIds] = useState<string[]>(
     topic.my_progress?.completed_work_item_ids ?? []
   );
@@ -62,8 +63,8 @@ export function StudentTopicWorkspace({ topic, onUpdated }: StudentTopicWorkspac
     setSavingChecklist(true);
     setError(null);
     try {
-      await api.updateWorkItems(topic.id, next);
-      await onUpdated();
+      const updated = await api.updateWorkItems(topic.id, next);
+      onProgressUpdated(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save checklist");
     } finally {
@@ -87,7 +88,7 @@ export function StudentTopicWorkspace({ topic, onUpdated }: StudentTopicWorkspac
         completed_work_item_ids: checkedIds,
       });
       setGradedDetails(res.graded_details);
-      await onUpdated();
+      onProgressUpdated(res.progress, res.graded_details);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit quiz");
     } finally {

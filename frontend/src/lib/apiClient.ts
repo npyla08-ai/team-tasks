@@ -20,6 +20,8 @@ export const API_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8005"
 ).replace(/\/+$/, "");
 const TOKEN_KEY = "class_tracker_session_token";
+const PROFILE_CACHE_KEY = "class_tracker_profile_cache";
+const NOTIFS_CACHE_KEY = "class_tracker_notifs_cache";
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -32,6 +34,27 @@ export function setStoredToken(token: string | null): void {
     window.localStorage.setItem(TOKEN_KEY, token);
   } else {
     window.localStorage.removeItem(TOKEN_KEY);
+    window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
+    window.sessionStorage.removeItem(NOTIFS_CACHE_KEY);
+  }
+}
+
+export function getCachedProfile(): Profile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PROFILE_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Profile) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedProfile(profile: Profile | null): void {
+  if (typeof window === "undefined") return;
+  if (profile) {
+    window.sessionStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+  } else {
+    window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
   }
 }
 
@@ -87,26 +110,36 @@ export interface TopicQuestionInput {
 }
 
 export const api = {
-  getMe: () => apiFetch<Profile>("/api/me"),
+  getMe: async () => {
+    const profile = await apiFetch<Profile>("/api/me");
+    setCachedProfile(profile);
+    return profile;
+  },
 
   listDemoAccounts: () => apiFetch<DemoAccount[]>("/api/auth/demo-accounts"),
 
-  login: (payload: { identifier: string; password: string; role: RoleType }) =>
-    apiFetch<{ access_token: string; profile: Profile }>("/api/auth/login", {
+  login: async (payload: { identifier: string; password: string; role: RoleType }) => {
+    const res = await apiFetch<{ access_token: string; profile: Profile }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
+    });
+    setCachedProfile(res.profile);
+    return res;
+  },
 
-  registerTeacher: (payload: {
+  registerTeacher: async (payload: {
     full_name: string;
     email: string;
     password: string;
     invite_code: string;
-  }) =>
-    apiFetch<{ access_token: string; profile: Profile }>("/api/auth/teacher-register", {
+  }) => {
+    const res = await apiFetch<{ access_token: string; profile: Profile }>("/api/auth/teacher-register", {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
+    });
+    setCachedProfile(res.profile);
+    return res;
+  },
 
   logout: () => apiFetch<void>("/api/auth/logout", { method: "POST" }),
 

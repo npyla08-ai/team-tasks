@@ -23,13 +23,16 @@ async def list_notifications(
     )
     items = list(items_res.scalars().all())
 
-    unread_res = await db.execute(
-        select(func.count(Notification.id)).where(
-            Notification.recipient_id == current_user.id,
-            Notification.is_read.is_(False),
+    if len(items) < 50:
+        unread_count = sum(1 for item in items if not item.is_read)
+    else:
+        unread_res = await db.execute(
+            select(func.count(Notification.id)).where(
+                Notification.recipient_id == current_user.id,
+                Notification.is_read.is_(False),
+            )
         )
-    )
-    unread_count = int(unread_res.scalar_one() or 0)
+        unread_count = int(unread_res.scalar_one() or 0)
     return NotificationListOut(
         unread_count=unread_count,
         items=[NotificationOut.model_validate(item) for item in items],

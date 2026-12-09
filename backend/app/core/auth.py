@@ -43,20 +43,23 @@ async def get_current_user(
     token: str = Depends(get_current_token),
     db: AsyncSession = Depends(get_db),
 ) -> Profile:
-    res = await db.execute(select(UserSession).where(UserSession.token == token))
-    session = res.scalar_one_or_none()
-    if session is None or ensure_utc(session.expires_at) < utcnow():
+    res = await db.execute(
+        select(UserSession, Profile)
+        .join(Profile, UserSession.user_id == Profile.id)
+        .where(UserSession.token == token)
+    )
+    row = res.first()
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired session. Please sign in again.",
         )
 
-    prof_res = await db.execute(select(Profile).where(Profile.id == session.user_id))
-    profile = prof_res.scalar_one_or_none()
-    if profile is None:
+    session, profile = row
+    if ensure_utc(session.expires_at) < utcnow():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User profile not found",
+            detail="Invalid or expired session. Please sign in again.",
         )
     return profile
 

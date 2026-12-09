@@ -9,7 +9,13 @@ import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StudentTopicWorkspace } from "@/components/StudentTopicWorkspace";
 import { api } from "@/lib/apiClient";
-import type { QuizQuestionTeacher, TopicDetail, TopicStudentSubmission } from "@/lib/types";
+import type {
+  GradedDetail,
+  ProgressRecord,
+  QuizQuestionTeacher,
+  TopicDetail,
+  TopicStudentSubmission,
+} from "@/lib/types";
 import { useAuth } from "@/lib/useAuth";
 
 export default function TopicDetailPage() {
@@ -27,13 +33,34 @@ export default function TopicDetailPage() {
 
   const loadTopic = useCallback(async () => {
     if (!topicId || !profile) return;
-    const data = await api.getTopic(topicId);
-    setTopic(data);
     if (profile.role === "teacher") {
-      const subs = await api.getTopicSubmissions(topicId);
+      const [data, subs] = await Promise.all([
+        api.getTopic(topicId),
+        api.getTopicSubmissions(topicId),
+      ]);
+      setTopic(data);
       setSubmissions(subs);
+    } else {
+      const data = await api.getTopic(topicId);
+      setTopic(data);
     }
   }, [topicId, profile]);
+
+  const handleProgressUpdated = useCallback(
+    (progress: ProgressRecord, gradedDetails?: GradedDetail[] | null) => {
+      setTopic((prev) =>
+        prev
+          ? {
+              ...prev,
+              my_progress: progress,
+              my_graded_details:
+                gradedDetails !== undefined ? gradedDetails : prev.my_graded_details,
+            }
+          : prev
+      );
+    },
+    []
+  );
 
   useEffect(() => {
     if (profile && topicId) {
@@ -77,7 +104,7 @@ export default function TopicDetailPage() {
       {!topic ? (
         <div className="py-16 text-center text-sm text-slate-500">Loading topic details...</div>
       ) : profile.role === "student" ? (
-        <StudentTopicWorkspace topic={topic} onUpdated={loadTopic} />
+        <StudentTopicWorkspace topic={topic} onProgressUpdated={handleProgressUpdated} />
       ) : (
         <div className="max-w-5xl mx-auto space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">

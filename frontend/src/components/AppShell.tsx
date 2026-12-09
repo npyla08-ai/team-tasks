@@ -30,19 +30,40 @@ export function AppShell({ profile, children }: AppShellProps) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (force = false) => {
     try {
+      if (!force && typeof window !== "undefined") {
+        const cachedRaw = window.sessionStorage.getItem("class_tracker_notifs_cache");
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw) as {
+            ts: number;
+            unread_count: number;
+            items: NotificationItem[];
+          };
+          setUnreadCount(cached.unread_count);
+          setNotifications(cached.items);
+          if (Date.now() - cached.ts < 15000) {
+            return;
+          }
+        }
+      }
       const data = await api.listNotifications();
       setUnreadCount(data.unread_count);
       setNotifications(data.items);
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(
+          "class_tracker_notifs_cache",
+          JSON.stringify({ ts: Date.now(), ...data })
+        );
+      }
     } catch {
       // Ignore transient polling failures
     }
   }, []);
 
   useEffect(() => {
-    loadNotifications();
-    const timer = setInterval(loadNotifications, 30000);
+    loadNotifications(false);
+    const timer = setInterval(() => loadNotifications(true), 60000);
     return () => clearInterval(timer);
   }, [loadNotifications, pathname]);
 
@@ -124,7 +145,7 @@ export function AppShell({ profile, children }: AppShellProps) {
               type="button"
               onClick={() => {
                 setDrawerOpen((o) => !o);
-                if (!drawerOpen) loadNotifications();
+                if (!drawerOpen) loadNotifications(true);
               }}
               className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
               aria-label="Notifications"
