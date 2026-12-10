@@ -411,3 +411,83 @@ async def test_class_doubts_board_visibility_and_teacher_explanation(client: htt
     s2_after = (await client.get("/api/doubts", headers=s2_headers)).json()
     assert s2_after[0]["is_resolved"] is True
     assert "log2(N)" in s2_after[0]["teacher_explanation"]
+
+
+@pytest.mark.asyncio
+async def test_class_progress_peer_leaderboard_and_privacy(client: httpx.AsyncClient):
+    t_auth = await _register_teacher(client, "t5@class.local", "Prof. Five", "tpass5")
+    t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+    await client.post(
+        "/api/teacher/students",
+        headers=t_headers,
+        json={"full_name": "Neha Singh", "password": "n123", "roll_number": "CS-31"},
+    )
+    await client.post(
+        "/api/teacher/students",
+        headers=t_headers,
+        json={"full_name": "Rohan Kumar", "password": "r123", "roll_number": "CS-32"},
+    )
+
+    s1_login = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Neha Singh", "password": "n123", "role": "student"},
+    )
+    s2_login = await client.post(
+        "/api/auth/login",
+        json={"identifier": "Rohan Kumar", "password": "r123", "role": "student"},
+    )
+    s1_headers = {"Authorization": f"Bearer {s1_login.json()['access_token']}"}
+    s2_headers = {"Authorization": f"Bearer {s2_login.json()['access_token']}"}
+
+    topic = (
+        await client.post(
+            "/api/topics",
+            headers=t_headers,
+            json={
+                "title": "Sorting Basics",
+                "topic_date": str(date.today()),
+                "eod_deadline": None,
+                "work_items": [],
+                "is_published": True,
+                "questions": [
+                    {
+                        "prompt": "Which sort is O(N log N) worst-case?",
+                        "question_type": "mcq",
+                        "options": ["Merge Sort", "Quick Sort"],
+                        "correct_answer": "Merge Sort",
+                        "points": 1,
+                        "order_index": 0,
+                    }
+                ],
+            },
+        )
+    ).json()
+    q_id = topic["questions"][0]["id"]
+
+    # Neha completes the topic with a private doubt note
+    await client.post(
+        f"/api/topics/{topic['id']}/submit-quiz",
+        headers=s1_headers,
+        json={"answers": {q_id: "Merge Sort"}, "confidence": "got_it", "doubt_note": "Private note"},
+    )
+
+    # Rohan checks the peer class progress board
+    board_res = await client.get("/api/class-progress", headers=s2_headers)
+    assert board_res.status_code == 200, board_res.text
+    board = board_res.json()
+
+    assert board["my_rank"] == 2
+    assert board["top_streak"] == 1
+    assert board["students"][0]["full_name"] == "Neha Singh"
+    assert board["students"][0]["rank"] == 1
+    assert board["students"][0]["completion_rate"] == 100.0
+    assert board["students"][0]["is_me"] is False
+    assert board["students"][1]["full_name"] == "Rohan Kumar"
+    assert board["students"][1]["is_me"] is True
+
+    # Ensure private fields are not exposed to peers
+    peer_row = board["students"][0]
+    assert "password" not in peer_row
+    assert "email" not in peer_row
+    assert "doubt_note" not in peer_row["topic_statuses"][topic["id"]]

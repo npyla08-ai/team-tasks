@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   LogOut,
   PlusCircle,
+  Trophy,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -102,6 +103,7 @@ export function AppShell({ profile, children }: AppShellProps) {
         ]
       : [
           { href: "/dashboard", label: "Daily Topics", icon: BookOpen },
+          { href: "/class-progress", label: "Class Progress", icon: Trophy },
           { href: "/doubts", label: "Doubts & Q&A", icon: HelpCircle },
           { href: "/progress", label: "My Record", icon: UserCheck },
         ];

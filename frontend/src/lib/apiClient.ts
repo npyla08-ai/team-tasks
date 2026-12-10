@@ -1,5 +1,6 @@
 import type {
   ClassDoubt,
+  ClassProgressBoard,
   ConfidenceType,
   DemoAccount,
   EodSweepResult,
@@ -291,4 +292,6 @@ export const api = {
 
   deleteDoubt: (doubtId: string) =>
     apiFetch<void>(`/api/doubts/${doubtId}`, { method: "DELETE" }),
+
+  getClassProgress: () => apiFetch<ClassProgressBoard>("/api/class-progress"),
 };

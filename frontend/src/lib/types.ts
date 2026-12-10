@@ -248,3 +248,41 @@ export interface ClassDoubt {
   answered_at: string | null;
   created_at: string;
 }
+
+export interface ClassProgressTopic {
+  topic_id: string;
+  title: string;
+  topic_date: string;
+  completed_count: number;
+  total_students: number;
+}
+
+export interface PeerTopicCell {
+  status: ProgressStatus;
+  mastery_tier: MasteryTier;
+  quiz_score: number;
+  quiz_max_score: number;
+}
+
+export interface PeerProgressRow {
+  rank: number;
+  student_id: string;
+  full_name: string;
+  roll_number: string | null;
+  is_me: boolean;
+  completed_count: number;
+  total_topics: number;
+  completion_rate: number;
+  average_quiz_pct: number;
+  current_streak: number;
+  topic_statuses: Record<string, PeerTopicCell>;
+}
+
+export interface ClassProgressBoard {
+  topics: ClassProgressTopic[];
+  students: PeerProgressRow[];
+  class_avg_completion: number;
+  class_avg_quiz_pct: number;
+  top_streak: number;
+  my_rank: number | null;
+}

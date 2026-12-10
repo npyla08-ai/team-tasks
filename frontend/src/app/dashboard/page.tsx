@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Award, CheckCircle2, Clock, Flame } from "lucide-react";
+import { Award, CheckCircle2, Clock, Flame, Trophy } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
 import { ConfidenceBadge, StatusBadge } from "@/components/StatusBadge";
@@ -79,12 +79,20 @@ export default function DashboardPage() {
                 Complete your daily task checklist and exit check when ready.
               </p>
             </div>
-            <Link
-              href="/progress"
-              className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              View Full Individual Record
-            </Link>
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/class-progress"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-indigo-200 bg-indigo-50 text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
+              >
+                <Trophy className="h-4 w-4" /> Class Progress Board
+              </Link>
+              <Link
+                href="/progress"
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                View Full Individual Record
+              </Link>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-4">

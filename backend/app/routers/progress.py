@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.auth import require_student
+from app.core.auth import get_current_user, require_student
 from app.core.database import get_db
 from app.core.time_utils import ensure_utc, utcnow
 from app.models.db_models import (
@@ -14,6 +14,7 @@ from app.models.db_models import (
     Topic,
 )
 from app.schemas.schemas import (
+    ClassProgressBoardOut,
     ProgressOut,
     QuizSubmitRequest,
     QuizSubmitResponse,
@@ -21,7 +22,7 @@ from app.schemas.schemas import (
     WorkItemsUpdateRequest,
 )
 from app.services.grading import compute_mastery_tier, grade_quiz
-from app.services.records import build_student_dashboard
+from app.services.records import build_class_progress, build_student_dashboard
 
 router = APIRouter(prefix="/api", tags=["student-progress"])
 
@@ -184,3 +185,12 @@ async def get_student_dashboard(
     db: AsyncSession = Depends(get_db),
 ) -> StudentDashboardOut:
     return await build_student_dashboard(db, student)
+
+
+@router.get("/class-progress", response_model=ClassProgressBoardOut)
+async def get_class_progress(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ClassProgressBoardOut:
+    """Return class-wide student progress leaderboard visible to all students and teachers."""
+    return await build_class_progress(db, current_user)

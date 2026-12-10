@@ -362,3 +362,42 @@ class DoubtOut(BaseModel):
     answered_by_name: str | None = None
     answered_at: datetime | None = None
     created_at: datetime
+
+
+# --- Peer Class Progress Leaderboard ---
+class ClassProgressTopicOut(BaseModel):
+    topic_id: str
+    title: str
+    topic_date: date
+    completed_count: int
+    total_students: int
+
+
+class PeerTopicCellOut(BaseModel):
+    status: ProgressStatus
+    mastery_tier: Literal["green", "yellow", "red", "pending"]
+    quiz_score: int
+    quiz_max_score: int
+
+
+class PeerProgressRowOut(BaseModel):
+    rank: int
+    student_id: str
+    full_name: str
+    roll_number: str | None = None
+    is_me: bool
+    completed_count: int
+    total_topics: int
+    completion_rate: float
+    average_quiz_pct: float
+    current_streak: int
+    topic_statuses: dict[str, PeerTopicCellOut]
+
+
+class ClassProgressBoardOut(BaseModel):
+    topics: list[ClassProgressTopicOut]
+    students: list[PeerProgressRowOut]
+    class_avg_completion: float
+    class_avg_quiz_pct: float
+    top_streak: int
+    my_rank: int | None = None

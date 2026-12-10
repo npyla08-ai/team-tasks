@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,7 +6,14 @@ from sqlalchemy.orm import selectinload
 
 from app.core.time_utils import ensure_utc, utcnow
 from app.models.db_models import Profile, StudentTopicProgress, Topic
-from app.schemas.schemas import StudentDashboardOut, StudentTopicHistoryItem
+from app.schemas.schemas import (
+    ClassProgressBoardOut,
+    ClassProgressTopicOut,
+    PeerProgressRowOut,
+    PeerTopicCellOut,
+    StudentDashboardOut,
+    StudentTopicHistoryItem,
+)
 from app.services.grading import compute_mastery_tier
 
 
@@ -17,6 +24,21 @@ def is_topic_overdue_24h(topic: Topic, status: str, now=None) -> bool:
     current_time = ensure_utc(now or utcnow())
     pub_time = ensure_utc(topic.published_at or topic.created_at)
     return current_time >= (pub_time + timedelta(hours=24))
+
+
+def _compute_streak(topic_status_pairs: list[tuple[Topic, str]], now: datetime) -> int:
+    """Count consecutive completed topics from newest published topic backwards."""
+    streak = 0
+    for topic, status in topic_status_pairs:
+        if status in ("completed", "completed_late"):
+            streak += 1
+        elif status in ("not_started", "in_progress") and (
+            topic.eod_deadline is None or now <= ensure_utc(topic.eod_deadline)
+        ):
+            continue
+        else:
+            break
+    return streak
 
 
 async def build_student_dashboard(db: AsyncSession, student: Profile) -> StudentDashboardOut:
@@ -36,6 +58,7 @@ async def build_student_dashboard(db: AsyncSession, student: Profile) -> Student
 
     now = utcnow()
     history: list[StudentTopicHistoryItem] = []
+    streak_pairs: list[tuple[Topic, str]] = []
     completed_count = 0
     missed_count = 0
     pending_count = 0
@@ -61,6 +84,7 @@ async def build_student_dashboard(db: AsyncSession, student: Profile) -> Student
 
         tier = compute_mastery_tier(score, max_score, status)
         overdue_24h = is_topic_overdue_24h(topic, status, now=now)
+        streak_pairs.append((topic, status))
 
         history.append(
             StudentTopicHistoryItem(
@@ -82,16 +106,7 @@ async def build_student_dashboard(db: AsyncSession, student: Profile) -> Student
             )
         )
 
-    streak = 0
-    for item in history:
-        if item.status in ("completed", "completed_late"):
-            streak += 1
-        elif item.status in ("not_started", "in_progress") and (
-            item.eod_deadline is None or now <= ensure_utc(item.eod_deadline)
-        ):
-            continue
-        else:
-            break
+    streak = _compute_streak(streak_pairs, now)
 
     weak_topics = [
         item
@@ -116,4 +131,126 @@ async def build_student_dashboard(db: AsyncSession, student: Profile) -> Student
         current_streak=streak,
         weak_topics=weak_topics,
         history=history,
+    )
+
+
+async def build_class_progress(db: AsyncSession, viewer: Profile) -> ClassProgressBoardOut:
+    """Build a motivating class-wide peer progress board without exposing private emails/passwords/doubts."""
+    topics_res = await db.execute(
+        select(Topic)
+        .where(Topic.is_published.is_(True))
+        .options(selectinload(Topic.questions))
+        .order_by(Topic.topic_date.desc(), Topic.created_at.desc())
+    )
+    topics = list(topics_res.scalars().all())
+
+    students_res = await db.execute(
+        select(Profile)
+        .where(Profile.role == "student")
+        .order_by(Profile.full_name.asc())
+    )
+    students = list(students_res.scalars().all())
+
+    prog_res = await db.execute(select(StudentTopicProgress))
+    progress_map = {(p.student_id, p.topic_id): p for p in prog_res.scalars().all()}
+
+    now = utcnow()
+    total_topics = len(topics)
+    total_students = len(students)
+
+    topic_max_map = {t.id: sum(q.points for q in t.questions) for t in topics}
+    topic_completed_counts = {t.id: 0 for t in topics}
+
+    raw_rows: list[PeerProgressRowOut] = []
+    for stu in students:
+        completed_count = 0
+        quiz_pcts: list[float] = []
+        streak_pairs: list[tuple[Topic, str]] = []
+        topic_statuses: dict[str, PeerTopicCellOut] = {}
+
+        for topic in topics:
+            prog = progress_map.get((stu.id, topic.id))
+            status = prog.status if prog else "not_started"
+            score = prog.quiz_score if prog else 0
+            max_score = prog.quiz_max_score if (prog and prog.quiz_max_score > 0) else topic_max_map[topic.id]
+            tier = compute_mastery_tier(score, max_score, status)
+
+            if status in ("completed", "completed_late"):
+                completed_count += 1
+                topic_completed_counts[topic.id] += 1
+                if max_score > 0:
+                    quiz_pcts.append((score / max_score) * 100.0)
+            elif status == "missed" and max_score > 0:
+                quiz_pcts.append(0.0)
+
+            streak_pairs.append((topic, status))
+            topic_statuses[topic.id] = PeerTopicCellOut(
+                status=status,  # type: ignore[arg-type]
+                mastery_tier=tier,
+                quiz_score=score,
+                quiz_max_score=max_score,
+            )
+
+        comp_rate = round((completed_count / total_topics) * 100.0, 1) if total_topics > 0 else 0.0
+        avg_quiz = round(sum(quiz_pcts) / len(quiz_pcts), 1) if quiz_pcts else 0.0
+        streak = _compute_streak(streak_pairs, now)
+
+        raw_rows.append(
+            PeerProgressRowOut(
+                rank=0,
+                student_id=stu.id,
+                full_name=stu.full_name,
+                roll_number=stu.roll_number,
+                is_me=stu.id == viewer.id,
+                completed_count=completed_count,
+                total_topics=total_topics,
+                completion_rate=comp_rate,
+                average_quiz_pct=avg_quiz,
+                current_streak=streak,
+                topic_statuses=topic_statuses,
+            )
+        )
+
+    raw_rows.sort(
+        key=lambda r: (-r.completion_rate, -r.current_streak, -r.average_quiz_pct, r.full_name.lower())
+    )
+
+    my_rank: int | None = None
+    ranked_rows: list[PeerProgressRowOut] = []
+    for idx, row in enumerate(raw_rows, start=1):
+        updated = row.model_copy(update={"rank": idx})
+        if updated.is_me:
+            my_rank = idx
+        ranked_rows.append(updated)
+
+    topic_summaries = [
+        ClassProgressTopicOut(
+            topic_id=t.id,
+            title=t.title,
+            topic_date=t.topic_date,
+            completed_count=topic_completed_counts[t.id],
+            total_students=total_students,
+        )
+        for t in topics
+    ]
+
+    class_avg_completion = (
+        round(sum(r.completion_rate for r in ranked_rows) / total_students, 1)
+        if total_students > 0
+        else 0.0
+    )
+    class_avg_quiz_pct = (
+        round(sum(r.average_quiz_pct for r in ranked_rows) / total_students, 1)
+        if total_students > 0
+        else 0.0
+    )
+    top_streak = max((r.current_streak for r in ranked_rows), default=0)
+
+    return ClassProgressBoardOut(
+        topics=topic_summaries,
+        students=ranked_rows,
+        class_avg_completion=class_avg_completion,
+        class_avg_quiz_pct=class_avg_quiz_pct,
+        top_streak=top_streak,
+        my_rank=my_rank,
     )
