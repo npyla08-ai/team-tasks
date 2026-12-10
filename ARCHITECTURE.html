@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClassTrack — Complete Architecture, Database, Flows &amp; Commands</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --border: #e2e8f0;
+      --primary: #4f46e5;
+      --primary-soft: #eef2ff;
+      --emerald: #059669;
+      --emerald-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --rose: #e11d48;
+      --rose-soft: #fff1f2;
+      --sky: #0284c7;
+      --sky-soft: #f0f9ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 22px 16px;
+      overflow-y: auto;
+      border-right: 1px solid #1e293b;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #1e293b;
+    }
+    .brand-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--primary);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: white;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+    .brand h1 { font-size: 16px; margin: 0; color: #fff; }
+    .brand p { font-size: 11px; margin: 0; color: #94a3b8; }
+    .nav-btn {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 9px 12px;
+      margin-bottom: 4px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-btn:hover { background: #1e293b; color: #fff; }
+    .nav-btn.active { background: var(--primary); color: #fff; font-weight: 600; }
+    .env-box {
+      margin-top: 20px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #1e293b;
+      font-size: 11px;
+      color: #cbd5e1;
+    }
+    .env-box strong { color: #fff; display: block; margin-bottom: 6px; }
+    .env-box code {
+      display: block;
+      word-break: break-all;
+      color: #93c5fd;
+      background: #0f172a;
+      margin: 4px 0 8px;
+      padding: 4px 6px;
+      font-size: 11px;
+    }
+    main {
+      padding: 30px 38px;
+      max-width: 1200px;
+    }
+    .section { display: none; }
+    .section.active { display: block; }
+    h2 { font-size: 24px; margin: 0 0 6px; }
+    .lead { color: var(--muted); font-size: 14px; margin: 0 0 22px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 15.5px; }
+    .card p { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); }
+    .pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+    .pill-indigo { background: var(--primary-soft); color: var(--primary); border-color: #c7d2fe; }
+    .pill-emerald { background: var(--emerald-soft); color: var(--emerald); border-color: #a7f3d0; }
+    .pill-amber { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+    .pill-rose { background: var(--rose-soft); color: var(--rose); border-color: #fecdd3; }
+    .pill-sky { background: var(--sky-soft); color: var(--sky); border-color: #bae6fd; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f8fafc;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--subtle);
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 12px;
+      color: #0f172a;
+    }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px 16px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 12px;
+      line-height: 1.55;
+      margin: 8px 0 0;
+    }
+    .arch-layer {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: #f8fafc;
+      margin-bottom: 10px;
+    }
+    .arch-layer-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--primary);
+      margin-bottom: 6px;
+    }
+    .flow-diagram {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .flow-node {
+      flex: 1;
+      min-width: 170px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .flow-node strong { display: block; font-size: 13px; margin-bottom: 4px; }
+    .flow-node span { font-size: 12px; color: var(--muted); }
+    .flow-arrow {
+      display: flex;
+      align-items: center;
+      font-weight: 700;
+      color: var(--primary);
+      font-size: 18px;
+    }
+    .db-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+    }
+    .db-box-head {
+      background: #0f172a;
+      color: #fff;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .db-box-head span { font-size: 11px; color: #94a3b8; font-weight: 500; }
+    .db-box ul {
+      list-style: none;
+      margin: 0;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .db-box li { padding: 2px 0; }
+    .step-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+    .step-list li { margin-bottom: 6px; }
+    .search-input {
+      width: 100%;
+      max-width: 380px;
+      padding: 8px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { position: static; height: auto; }
+      .grid-4, .grid-3, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <div class="brand">
+        <div class="brand-badge">CT</div>
+        <div>
+          <h1>ClassTrack</h1>
+          <p>Full Technical Reference</p>
+        </div>
+      </div>
+
+      <button class="nav-btn active" onclick="showTab('stack', this)">1. Tech Stack &amp; Packages</button>
+      <button class="nav-btn" onclick="showTab('app-arch', this)">2. Application Architecture</button>
+      <button class="nav-btn" onclick="showTab('db-arch', this)">3. Database Architecture (8 Tables)</button>
+      <button class="nav-btn" onclick="showTab('dataflow', this)">4. Data Flows &amp; Privacy</button>
+      <button class="nav-btn" onclick="showTab('controlflow', this)">5. All 9 Control Flows</button>
+      <button class="nav-btn" onclick="showTab('api', this)">6. All 34 API Endpoints</button>
+      <button class="nav-btn" onclick="showTab('frontend', this)">7. Frontend Routes &amp; Files</button>
+      <button class="nav-btn" onclick="showTab('commands', this)">8. All Commands &amp; Env Vars</button>
+
+      <div class="env-box">
+        <strong>Production (Vercel + Supabase)</strong>
+        Frontend:
+        <code>https://team-tasks-hmdr.vercel.app</code>
+        Backend (syd1):
+        <code>https://team-tasks-xi.vercel.app</code>
+        GitHub:
+        <code>npyla08-ai/team-tasks (main)</code>
+        Local Dev:
+        <code>http://localhost:3005</code>
+        <code>http://127.0.0.1:8005</code>
+      </div>
+    </aside>
+
+    <main>
+      <!-- 1. TECH STACK -->
+      <section id="stack" class="section active">
+        <h2>1. Complete Tech Stack &amp; Packages</h2>
+        <p class="lead">Every runtime, framework, database driver, and library used across frontend, backend, database, and hosting.</p>
+
+        <div class="grid-3">
+          <div class="card">
+            <span class="pill pill-indigo">Frontend (package.json)</span>
+            <h3 style="margin-top:8px;">Next.js + React + Tailwind</h3>
+            <ul class="step-list">
+              <li><code>next</code> <strong>^15.1.6</strong> (15.5.29, App Router)</li>
+              <li><code>react</code> / <code>react-dom</code> <strong>^19.0.0</strong></li>
+              <li><code>typescript</code> <strong>^5.7.2</strong> (strict mode)</li>
+              <li><code>tailwindcss</code> / <code>@tailwindcss/postcss</code> <strong>^4.0.0</strong></li>
+              <li><code>lucide-react</code> <strong>^0.468.0</strong></li>
+              <li><code>eslint</code> <strong>^9.17.0</strong> + <code>eslint-config-next</code></li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <span class="pill pill-emerald">Backend (pyproject.toml)</span>
+            <h3 style="margin-top:8px;">FastAPI + Python 3.13</h3>
+            <ul class="step-list">
+              <li><code>python</code> <strong>&gt;=3.12</strong> (local 3.13.7, managed with <code>uv</code>)</li>
+              <li><code>fastapi</code> <strong>&gt;=0.115.0</strong></li>
+              <li><code>uvicorn</code> <strong>&gt;=0.32.0</strong> (without <code>uvloop</code>)</li>
+              <li><code>sqlalchemy[asyncio]</code> <strong>&gt;=2.0.36</strong></li>
+              <li><code>psycopg[binary]</code> <strong>&gt;=3.2.0</strong> (Postgres async)</li>
+              <li><code>aiosqlite</code> <strong>&gt;=0.20.0</strong> (local SQLite)</li>
+              <li><code>pydantic-settings</code> <strong>&gt;=2.6.0</strong></li>
+              <li><code>apscheduler</code> <strong>&gt;=3.10.4</strong> (local cron)</li>
+              <li><code>httpx</code> + <code>pytest</code> + <code>pytest-asyncio</code></li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <span class="pill pill-sky">Database &amp; Hosting</span>
+            <h3 style="margin-top:8px;">Supabase + Vercel</h3>
+            <ul class="step-list">
+              <li><strong>Supabase PostgreSQL</strong> (<code>ap-southeast-2</code>, PgBouncer transaction pooler on port <code>6543</code>, <code>pgcrypto</code>)</li>
+              <li><strong>Vercel Frontend</strong> (<code>team-tasks-hmdr</code>, Root: <code>frontend</code>)</li>
+              <li><strong>Vercel Backend</strong> (<code>team-tasks-xi</code>, Root: <code>backend</code>, Zero-Config FastAPI via <code>app/main.py</code>, Region: <code>syd1</code>)</li>
+              <li><strong>Vercel Cron</strong> (<code>0 16 * * *</code> hitting <code>/api/cron/eod-sweep</code>)</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Key Technical Fixes &amp; Decisions Made</h3>
+          <ul class="step-list">
+            <li><strong>Psycopg 3 instead of <code>asyncpg</code> + <code>uvloop</code>:</strong> Removed <code>uvicorn[standard]</code> (<code>uvloop</code>) and switched to <code>psycopg[binary]</code> with <code>prepare_threshold=None</code> and <code>sslmode=require</code> to eliminate Vercel's <code>OSError: [Errno 16] Device or resource busy</code> socket error.</li>
+            <li><strong>Special-Character DB Password Encoding:</strong> <code>_encode_userinfo_in_db_url()</code> in <code>config.py</code> splits on the last <code>@</code> and percent-encodes special chars (like <code>@</code>, <code>#</code>, <code>:</code>) in DB passwords automatically.</li>
+            <li><strong>CORS-Safe Error Handling:</strong> <code>CatchUnhandledMiddleware</code> sits inside <code>CORSMiddleware</code> so even unhandled 500 errors return JSON with <code>Access-Control-Allow-Origin</code>.</li>
+            <li><strong>Warm Serverless DB Pooling + Client Caching:</strong> Replaced <code>NullPool</code> with <code>pool_size=2, max_overflow=2, pool_recycle=300, pool_pre_ping=True</code> and added <code>sessionStorage</code> profile/notification caching to cut page clicks from 10–15s down to ~1s.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 2. APPLICATION ARCHITECTURE -->
+      <section id="app-arch" class="section">
+        <h2>2. Application Architecture (5 Layers)</h2>
+        <p class="lead">Separation of concerns across browser UI, middleware, API guards, services, and persistence.</p>
+
+        <div class="arch-layer">
+          <div class="arch-layer-title">Layer 1 — Client UI &amp; State (frontend/src/)</div>
+          <p style="margin:0;font-size:13px;color:var(--muted);">
+            Next.js 15 App Router pages (<code>/login</code>, <code>/dashboard</code>, <code>/topics/[id]</code>, <code>/class-progress</code>, <code>/doubts</code>, <code>/progress</code>, <code>/teacher/*</code>) + <code>AppShell.tsx</code> + <code>useAuth.ts</code> + <code>apiClient.ts</code>. Stores session token in <code>localStorage</code> and caches <code>Profile</code> &amp; notifications in <code>sessionStorage</code>.
+          </p>
+        </div>
+
+        <div class="arch-layer">
+          <div class="arch-layer-title">Layer 2 — Edge &amp; Middleware Stack (backend/app/main.py)</div>
+          <p style="margin:0;font-size:13px;color:var(--muted);">
+            <strong>Outer:</strong> <code>CORSMiddleware</code> (validates <code>CORS_ORIGINS</code> + regex <code>https://team-tasks*.vercel.app</code>).<br/>
+            <strong>Inner:</strong> <code>CatchUnhandledMiddleware</code> (pure ASGI wrapper converting any exception to JSON 500 inside CORS).
+          </p>
+        </div>
+
+        <div class="arch-layer">
+          <div class="arch-layer-title">Layer 3 — Dependency Injection &amp; Routers (backend/app/core/auth.py &amp; routers/)</div>
+          <p style="margin:0;font-size:13px;color:var(--muted);">
+            <code>get_db()</code> yields an async SQLAlchemy session. <code>get_current_user()</code> executes a single <code>JOIN</code> on <code>user_sessions</code> + <code>profiles</code> and validates <code>expires_at</code>. Role guards <code>require_teacher</code> &amp; <code>require_student</code> protect routes across 6 routers (<code>auth</code>, <code>topics</code>, <code>progress</code>, <code>teacher</code>, <code>doubts</code>, <code>notifications</code>).
+          </p>
+        </div>
+
+        <div class="arch-layer">
+          <div class="arch-layer-title">Layer 4 — Domain Services (backend/app/services/)</div>
+          <p style="margin:0;font-size:13px;color:var(--muted);">
+            <code>grading.py</code> (deterministic MCQ/short-text grading &amp; green/yellow/red mastery tiers) · <code>records.py</code> (<code>build_student_dashboard</code>, <code>build_class_progress</code>, <code>_compute_streak</code>, <code>is_topic_overdue_24h</code>) · <code>eod_tracker.py</code> (idempotent <code>run_eod_sweep</code>) · <code>seed.py</code> (<code>DEV_MODE</code> demo data).
+          </p>
+        </div>
+
+        <div class="arch-layer">
+          <div class="arch-layer-title">Layer 5 — Persistence &amp; Scheduled Jobs (core/database.py &amp; main.py)</div>
+          <p style="margin:0;font-size:13px;color:var(--muted);">
+            <strong>Production:</strong> Supabase PostgreSQL via Psycopg 3 pool + Vercel Cron (<code>GET /api/cron/eod-sweep</code> daily at 16:00 UTC) + <code>ensure_postgres_doubts_schema()</code> on cold start.<br/>
+            <strong>Local Dev:</strong> SQLite (<code>class_tracker.db</code>) + <code>APScheduler</code> running every 15 minutes.
+          </p>
+        </div>
+      </section>
+
+      <!-- 3. DATABASE ARCHITECTURE -->
+      <section id="db-arch" class="section">
+        <h2>3. Database Architecture &amp; Schema (8 Tables, 7 Indexes)</h2>
+        <p class="lead">Dual-compatible SQLAlchemy models (<code>PortableJSON</code> = JSON/JSONB, <code>Uuid</code>, UTC normalization) matching <code>supabase/migrations/001_init.sql</code>, <code>002</code>, and <code>003</code>.</p>
+
+        <div class="grid-2" style="margin-bottom:18px;">
+          <div class="db-box">
+            <div class="db-box-head">1. profiles <span>Accounts &amp; Roles</span></div>
+            <ul>
+              <li><code>id</code> UUID PK (<code>gen_random_uuid()</code>)</li>
+              <li><code>full_name</code> TEXT NOT NULL</li>
+              <li><code>email</code> TEXT UNIQUE NOT NULL</li>
+              <li><code>password</code> TEXT NOT NULL (teacher-managed)</li>
+              <li><code>role</code> TEXT CHECK (<code>'teacher' | 'student'</code>)</li>
+              <li><code>roll_number</code> TEXT NULL</li>
+              <li><code>created_at</code> TIMESTAMPTZ NOT NULL</li>
+            </ul>
+          </div>
+
+          <div class="db-box">
+            <div class="db-box-head">2. user_sessions <span>DB Auth (No JWT)</span></div>
+            <ul>
+              <li><code>token</code> TEXT PK (<code>secrets.token_urlsafe(32)</code>)</li>
+              <li><code>user_id</code> UUID FK &rarr; <code>profiles.id</code> (CASCADE)</li>
+              <li><code>created_at</code> TIMESTAMPTZ NOT NULL</li>
+              <li><code>expires_at</code> TIMESTAMPTZ NOT NULL (14 days)</li>
+              <li><strong>Index:</strong> <code>idx_sessions_user(user_id)</code></li>
+            </ul>
+          </div>
+
+          <div class="db-box">
+            <div class="db-box-head">3. topics <span>Daily Tasks &amp; Cutoffs</span></div>
+            <ul>
+              <li><code>id</code> UUID PK</li>
+              <li><code>title</code>, <code>description</code>, <code>topic_date</code> (DATE)</li>
+              <li><code>eod_deadline</code> TIMESTAMPTZ NULL (optional)</li>
+              <li><code>published_at</code> TIMESTAMPTZ NULL (24h pending baseline)</li>
+              <li><code>work_items</code> JSONB (<code>[{id, label}]</code>)</li>
+              <li><code>is_published</code> BOOLEAN, <code>created_by</code> FK &rarr; <code>profiles</code></li>
+              <li><strong>Index:</strong> <code>idx_topics_date(topic_date DESC)</code></li>
+            </ul>
+          </div>
+
+          <div class="db-box">
+            <div class="db-box-head">4. quiz_questions <span>Server-Side Answer Keys</span></div>
+            <ul>
+              <li><code>id</code> UUID PK</li>
+              <li><code>topic_id</code> UUID FK &rarr; <code>topics.id</code> (CASCADE)</li>
+              <li><code>prompt</code> TEXT, <code>question_type</code> (<code>'mcq' | 'short_text'</code>)</li>
+              <li><code>options</code> JSONB, <code>correct_answer</code> TEXT, <code>explanation</code> TEXT</li>
+              <li><code>points</code> INTEGER (&gt;0), <code>order_index</code> INTEGER</li>
+              <li><strong>Index:</strong> <code>idx_questions_topic(topic_id, order_index)</code></li>
+            </ul>
+          </div>
+
+          <div class="db-box">
+            <div class="db-box-head">5. student_topic_progress <span>Individual Audit State</span></div>
+            <ul>
+              <li><code>id</code> UUID PK, UNIQUE(<code>student_id, topic_id</code>)</li>
+              <li><code>completed_work_item_ids</code> JSONB</li>
+              <li><code>status</code> (<code>not_started | in_progress | completed | completed_late | missed</code>)</li>
+              <li><code>confidence</code> (<code>got_it | need_review | stuck</code>), <code>doubt_note</code> TEXT</li>
+              <li><code>quiz_score</code>, <code>quiz_max_score</code>, <code>submitted_at</code></li>
+              <li><code>teacher_reviewed</code> BOOLEAN, <code>teacher_remark</code> TEXT</li>
+              <li><strong>Indexes:</strong> <code>idx_progress_student</code>, <code>idx_progress_topic</code></li>
+            </ul>
+          </div>
+
+          <div class="db-box">
+            <div class="db-box-head">6. quiz_submissions <span>Attempt Breakdown</span></div>
+            <ul>
+              <li><code>id</code> UUID PK, UNIQUE(<code>student_id, topic_id</code>)</li>
+              <li><code>student_id</code> FK &rarr; <code>profiles</code>, <code>topic_id</code> FK &rarr; <code>topics</code></li>
+              <li><code>answers</code> JSONB (<code>{question_id: selected}</code>)</li>
+              <li><code>graded_details</code> JSONB (per-question result &amp; explanation)</li>
+              <li><code>submitted_at</code> TIMESTAMPTZ</li>
+            </ul>
+          </div>
+
+          <div class="db-box">
+            <div class="db-box-head">7. notifications <span>In-App Alert Feed</span></div>
+            <ul>
+              <li><code>id</code> UUID PK, <code>recipient_id</code> FK &rarr; <code>profiles</code></li>
+              <li><code>type</code> CHECK (<code>topic_published</code>, <code>eod_reminder</code>, <code>eod_missed</code>, <code>student_stuck</code>, <code>teacher_feedback</code>, <code>new_doubt</code>, <code>doubt_answered</code>)</li>
+              <li><code>title</code>, <code>body</code>, <code>link_path</code>, <code>related_topic_id</code> (SET NULL)</li>
+              <li><code>is_read</code> BOOLEAN, <code>created_at</code> TIMESTAMPTZ</li>
+              <li><strong>Index:</strong> <code>idx_notifications_recipient(recipient_id, is_read, created_at DESC)</code></li>
+            </ul>
+          </div>
+
+          <div class="db-box">
+            <div class="db-box-head">8. class_doubts <span>Shared Class Q&amp;A</span></div>
+            <ul>
+              <li><code>id</code> UUID PK, <code>student_id</code> FK &rarr; <code>profiles</code></li>
+              <li><code>topic_id</code> FK &rarr; <code>topics</code> (SET NULL, optional)</li>
+              <li><code>title</code> TEXT, <code>question</code> TEXT</li>
+              <li><code>is_resolved</code> BOOLEAN, <code>teacher_explanation</code> TEXT</li>
+              <li><code>answered_by</code> FK &rarr; <code>profiles</code>, <code>answered_at</code> TIMESTAMPTZ</li>
+              <li><strong>Index:</strong> <code>idx_doubts_created(created_at DESC)</code></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. DATA FLOW -->
+      <section id="dataflow" class="section">
+        <h2>4. Data Flows &amp; Privacy Rules</h2>
+        <p class="lead">How data moves safely between roles and layers.</p>
+
+        <div class="card">
+          <h3>Request &amp; Caching Flow</h3>
+          <div class="flow-diagram">
+            <div class="flow-node">
+              <strong>Browser Storage</strong>
+              <span><code>localStorage</code> holds <code>class_tracker_session_token</code>. <code>sessionStorage</code> caches <code>Profile</code> and 15s notifications.</span>
+            </div>
+            <div class="flow-arrow">&rarr;</div>
+            <div class="flow-node">
+              <strong>API Client</strong>
+              <span><code>apiFetch()</code> trims trailing slashes on <code>API_URL</code>, adds <code>Bearer &lt;token&gt;</code>, and surfaces exact path on network errors.</span>
+            </div>
+            <div class="flow-arrow">&rarr;</div>
+            <div class="flow-node">
+              <strong>FastAPI Validation</strong>
+              <span>Pydantic v2 validates request JSON; <code>get_current_user()</code> loads session + profile in 1 SQL <code>JOIN</code>.</span>
+            </div>
+            <div class="flow-arrow">&rarr;</div>
+            <div class="flow-node">
+              <strong>Role-Filtered Output</strong>
+              <span>Teachers receive answer keys &amp; student passwords; students receive stripped questions &amp; privacy-safe leaderboard data.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>What Students Can vs. Cannot See</h3>
+            <ul class="step-list">
+              <li><strong>Own Progress (<code>/dashboard</code>, <code>/progress</code>):</strong> Full personal record, quiz explanations (post-submit), weak topics, teacher remarks.</li>
+              <li><strong>Classmates' Progress (<code>/class-progress</code>):</strong> Name, Roll #, Rank, Completion %, Streak, Avg Quiz %, and per-topic status badges. <em>Excluded:</em> email, password, private doubt notes, teacher remarks.</li>
+              <li><strong>Shared Class Doubts (<code>/doubts</code>):</strong> All students see all questions + posting student's name + professor's explanations.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>What Teachers Can See &amp; Control</h3>
+            <ul class="step-list">
+              <li><strong>Roster &amp; Passwords (<code>/teacher/students</code>):</strong> Create accounts, view saved passwords, edit name/email/roll #, reset passwords, delete accounts.</li>
+              <li><strong>Tasks, Matrix &amp; Submissions:</strong> Edit any task/quiz, view <code>Pending (&gt;24h)</code> flags, inspect missed questions, reset student quiz attempts, reply to stuck doubts.</li>
+              <li><strong>Doubts Board (<code>/doubts</code>):</strong> Filter <em>Needs Explanation</em>, answer questions on arrival, notify students automatically.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. CONTROL FLOWS -->
+      <section id="controlflow" class="section">
+        <h2>5. All 9 Control Flows</h2>
+        <p class="lead">Step-by-step runtime behavior of every workflow in ClassTrack.</p>
+
+        <div class="grid-3">
+          <div class="card">
+            <span class="pill pill-indigo">1. Startup &amp; Seed</span>
+            <p style="margin-top:8px;"><code>lifespan()</code> runs <code>init_db()</code> (SQLite table migration or Postgres <code>ensure_postgres_doubts_schema()</code>). In <code>DEV_MODE</code>, seeds demo teacher, 6 students, 2 topics, 2 doubts, and starts 15m <code>APScheduler</code>.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-indigo">2. Auth &amp; Accounts</span>
+            <p style="margin-top:8px;">Teacher registers via <code>TEACHER_INVITE_CODE</code>; creates/edits/resets student accounts. Login matches role + password + name/roll/email and creates a 14-day <code>user_sessions</code> row.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-emerald">3. Task &amp; Quiz Edit</span>
+            <p style="margin-top:8px;">Teacher creates or edits tasks, checklists, optional <code>eod_deadline</code>, and quiz questions. Publishing sets <code>published_at</code> and sends <code>topic_published</code> alerts.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-sky">4. Checklist &amp; Grading</span>
+            <p style="margin-top:8px;">Student checks work items (<code>in_progress</code>), submits quiz + confidence + doubt. Server verifies checklist complete, runs <code>grade_quiz()</code>, sets <code>completed</code> (or <code>completed_late</code> if past optional cutoff), and alerts teacher if <code>stuck</code>.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-amber">5. 24h Pending &amp; EOD</span>
+            <p style="margin-top:8px;"><code>run_eod_sweep()</code> runs via Vercel Cron / APScheduler / manual button. No cutoff: flags <code>Pending (&gt;24h)</code> + gentle reminder after 24h. With cutoff: marks <code>missed</code> after deadline.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-rose">6. Quiz Reset</span>
+            <p style="margin-top:8px;">Teacher views missed questions on <code>/topics/{id}</code> or <code>/teacher/students/{id}</code>, clicks <strong>Reset Quiz</strong>, clears <code>quiz_submissions</code> + score, and notifies student to retry.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-indigo">7. Doubts Q&amp;A Board</span>
+            <p style="margin-top:8px;">Student posts question tagged with name &amp; topic &rarr; teachers get <code>new_doubt</code> alert &rarr; classmates read it &rarr; teacher posts explanation &rarr; student gets <code>doubt_answered</code> alert.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-emerald">8. Peer Leaderboard</span>
+            <p style="margin-top:8px;"><code>build_class_progress()</code> ranks students by completion %, streak, and avg quiz %, computes class averages &amp; <code>my_rank</code>, and highlights the student's own row.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-sky">9. Notifications</span>
+            <p style="margin-top:8px;"><code>AppShell</code> caches alerts for 15s across route switches, polls every 60s, refreshes on bell click, and routes directly via <code>link_path</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. API ENDPOINTS -->
+      <section id="api" class="section">
+        <h2>6. Complete API Reference (34 Routes)</h2>
+        <p class="lead">Filter by router, method, role, or feature.</p>
+
+        <input
+          type="text"
+          class="search-input"
+          placeholder="Search endpoints (e.g., doubts, class-progress, reset, cron)..."
+          oninput="filterTable('api-table', this.value)"
+        />
+
+        <div class="card">
+          <table id="api-table">
+            <thead>
+              <tr><th>Method</th><th>Path</th><th>Role</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/</code></td><td>Public</td><td>Service status JSON</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/health</code></td><td>Public</td><td>DB connectivity check (<code>profiles</code> &amp; <code>class_doubts</code>)</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/cron/eod-sweep</code></td><td>Cron Secret</td><td>Daily Vercel Cron 24h pending &amp; EOD sweep</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/auth/login</code></td><td>Public</td><td>Sign in (name/email/roll # + password + role)</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/auth/teacher-register</code></td><td>Public + Code</td><td>Register teacher with <code>TEACHER_INVITE_CODE</code></td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/auth/logout</code></td><td>Authenticated</td><td>Invalidate session token</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/me</code></td><td>Authenticated</td><td>Current user <code>ProfileOut</code></td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/auth/demo-accounts</code></td><td>DEV_MODE</td><td>Demo credentials list</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/topics</code></td><td>Authenticated</td><td>List topics (published only for students)</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/topics</code></td><td>Teacher</td><td>Create topic, checklist, optional EOD, and questions</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/topics/{id}</code></td><td>Authenticated</td><td>Topic detail (strips answer key for unsubmitted students)</td></tr>
+              <tr><td><span class="pill pill-amber">PATCH</span></td><td><code>/api/topics/{id}</code></td><td>Teacher</td><td>Edit task details, cutoff, checklist, and questions</td></tr>
+              <tr><td><span class="pill pill-rose">DELETE</span></td><td><code>/api/topics/{id}</code></td><td>Teacher</td><td>Delete topic</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/topics/{id}/questions</code></td><td>Teacher</td><td>Add single question to topic</td></tr>
+              <tr><td><span class="pill pill-rose">DELETE</span></td><td><code>/api/topics/{id}/questions/{qid}</code></td><td>Teacher</td><td>Delete question from topic</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/topics/{id}/publish</code></td><td>Teacher</td><td>Publish draft topic &amp; notify students</td></tr>
+              <tr><td><span class="pill pill-amber">PUT</span></td><td><code>/api/topics/{id}/work-items</code></td><td>Student</td><td>Save checked work checklist items</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/topics/{id}/submit-quiz</code></td><td>Student</td><td>Grade exit quiz, save confidence/doubt, alert if stuck</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/student/dashboard</code></td><td>Student</td><td>Personal completion, quiz avg, streak, weak topics</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/class-progress</code></td><td>Authenticated</td><td>Peer Class Progress &amp; Leaderboard</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/teacher/students</code></td><td>Teacher</td><td>List student accounts &amp; saved passwords</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/teacher/students</code></td><td>Teacher</td><td>Create student account (Name + Password)</td></tr>
+              <tr><td><span class="pill pill-amber">PATCH</span></td><td><code>/api/teacher/students/{id}</code></td><td>Teacher</td><td>Edit student name, email, and roll number</td></tr>
+              <tr><td><span class="pill pill-amber">PATCH</span></td><td><code>/api/teacher/students/{id}/password</code></td><td>Teacher</td><td>Reset student password</td></tr>
+              <tr><td><span class="pill pill-rose">DELETE</span></td><td><code>/api/teacher/students/{id}</code></td><td>Teacher</td><td>Delete student account</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/teacher/matrix</code></td><td>Teacher</td><td>Full student &times; topic matrix, 24h pending, stuck alerts</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/teacher/topics/{id}/submissions</code></td><td>Teacher</td><td>Per-student quiz details &amp; missed questions</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/teacher/topics/{tid}/students/{sid}/reset-quiz</code></td><td>Teacher</td><td>Reset student's quiz attempt &amp; notify to retry</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/teacher/students/{id}</code></td><td>Teacher</td><td>Individual student audit record</td></tr>
+              <tr><td><span class="pill pill-amber">PATCH</span></td><td><code>/api/teacher/progress/{id}/remark</code></td><td>Teacher</td><td>Add teacher feedback remark &amp; mark reviewed</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/teacher/run-eod-sweep</code></td><td>Teacher</td><td>Manually run 24h pending / EOD sweep</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/doubts</code></td><td>Authenticated</td><td>List all shared class doubts &amp; explanations</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/doubts</code></td><td>Student</td><td>Post doubt with student name &amp; notify teachers</td></tr>
+              <tr><td><span class="pill pill-amber">PATCH</span></td><td><code>/api/doubts/{id}/explain</code></td><td>Teacher</td><td>Save professor explanation &amp; notify student</td></tr>
+              <tr><td><span class="pill pill-rose">DELETE</span></td><td><code>/api/doubts/{id}</code></td><td>Owner / Teacher</td><td>Delete a doubt</td></tr>
+              <tr><td><span class="pill pill-emerald">GET</span></td><td><code>/api/notifications</code></td><td>Authenticated</td><td>Unread count + latest 50 notifications</td></tr>
+              <tr><td><span class="pill pill-amber">PATCH</span></td><td><code>/api/notifications/{id}/read</code></td><td>Authenticated</td><td>Mark one notification read</td></tr>
+              <tr><td><span class="pill pill-indigo">POST</span></td><td><code>/api/notifications/read-all</code></td><td>Authenticated</td><td>Mark all notifications read</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 7. FRONTEND ROUTES -->
+      <section id="frontend" class="section">
+        <h2>7. Frontend Routes &amp; Components</h2>
+        <p class="lead">All Next.js App Router pages and reusable components.</p>
+
+        <div class="card">
+          <h3>App Router Pages (11 Routes)</h3>
+          <table>
+            <thead><tr><th>Route</th><th>File</th><th>Role &amp; Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><code>/</code></td><td><code>src/app/page.tsx</code></td><td>Redirects to <code>/dashboard</code></td></tr>
+              <tr><td><code>/login</code></td><td><code>src/app/login/page.tsx</code></td><td>Student Login, Teacher Login, Teacher Registration, Local Demo Quick Sign-In</td></tr>
+              <tr><td><code>/dashboard</code></td><td><code>src/app/dashboard/page.tsx</code></td><td>Student: KPIs + Daily Topics + Leaderboard link. Teacher: <code>TeacherMatrix</code></td></tr>
+              <tr><td><code>/topics/[id]</code></td><td><code>src/app/topics/[id]/page.tsx</code></td><td>Student: <code>StudentTopicWorkspace</code>. Teacher: Answer key + Submissions &amp; Reset Quiz</td></tr>
+              <tr><td><code>/class-progress</code></td><td><code>src/app/class-progress/page.tsx</code></td><td>Class Leaderboard &amp; Peer Progress Grid</td></tr>
+              <tr><td><code>/doubts</code></td><td><code>src/app/doubts/page.tsx</code></td><td>Shared Class Doubts &amp; Q&amp;A Board</td></tr>
+              <tr><td><code>/progress</code></td><td><code>src/app/progress/page.tsx</code></td><td>Student's full individual record (<code>StudentRecordView</code>)</td></tr>
+              <tr><td><code>/teacher/students</code></td><td><code>src/app/teacher/students/page.tsx</code></td><td>Create students, view passwords, inline Edit (Name/Email/Roll #), Reset Password</td></tr>
+              <tr><td><code>/teacher/students/[id]</code></td><td><code>src/app/teacher/students/[id]/page.tsx</code></td><td>Teacher view of one student's record + Remark + Reset Quiz</td></tr>
+              <tr><td><code>/teacher/topics/new</code></td><td><code>src/app/teacher/topics/new/page.tsx</code></td><td>Create daily task &amp; quiz (<code>TopicBuilder</code>)</td></tr>
+              <tr><td><code>/teacher/topics/[id]/edit</code></td><td><code>src/app/teacher/topics/[id]/edit/page.tsx</code></td><td>Edit existing daily task &amp; quiz (<code>TopicBuilder</code>)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 8. COMMANDS & ENV VARS -->
+      <section id="commands" class="section">
+        <h2>8. All Commands &amp; Environment Variables</h2>
+        <p class="lead">Complete CLI command reference for local dev, testing, live diagnostics, Git, and Vercel.</p>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>Backend Commands</h3>
+            <pre># Sync venv with Python 3.13
+cd backend && uv sync --python /Library/Frameworks/Python.framework/Versions/3.13/bin/python3
+
+# Run all 6 automated pytest integration tests
+cd backend && uv run pytest -v
+
+# Start local FastAPI server (port 8005)
+cd backend && uv run uvicorn app.main:app --host 127.0.0.1 --port 8005
+
+# Start with auto-reload during development
+cd backend && uv run uvicorn app.main:app --reload --port 8005</pre>
+          </div>
+
+          <div class="card">
+            <h3>Frontend Commands</h3>
+            <pre># Install Node packages
+cd frontend && npm install
+
+# TypeScript check + production Next.js build
+cd frontend && npx tsc --noEmit && npm run build
+
+# ESLint check
+cd frontend && npm run lint
+
+# Start local Next.js dev server (port 3005)
+cd frontend && npm run dev
+
+# Start production Next.js build locally (port 3005)
+cd frontend && npm run start</pre>
+          </div>
+
+          <div class="card">
+            <h3>Diagnostics, Ports &amp; Git Commands</h3>
+            <pre># Check if ports 8005 / 3005 are busy on macOS
+lsof -i :8005 -i :3005 -P -n | grep LISTEN
+
+# Check live Vercel backend health &amp; DB status
+curl -s -i https://team-tasks-xi.vercel.app/api/health
+
+# Measure live Vercel backend latency
+curl -s -o /dev/null -w "total=%{time_total}s ttfb=%{time_starttransfer}s\n" https://team-tasks-xi.vercel.app/api/health
+
+# Test CORS preflight from frontend origin
+curl -s -i -X OPTIONS \
+  -H "Origin: https://team-tasks-hmdr.vercel.app" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: content-type" \
+  https://team-tasks-xi.vercel.app/api/auth/login
+
+# Git commit &amp; push (triggers Vercel auto-deploy)
+git status -s && git add -A && git commit -m "Message" && git push origin main
+
+# Open this HTML reference in browser
+open ARCHITECTURE.html</pre>
+          </div>
+
+          <div class="card">
+            <h3>Environment Variables</h3>
+            <p><strong>Backend (<code>backend/.env</code> / Vercel <code>team-tasks-xi</code>):</strong></p>
+            <ul class="step-list">
+              <li><code>DEV_MODE</code>: <code>true</code> (local) | <code>false</code> (Vercel)</li>
+              <li><code>DATABASE_URL</code>: <code>sqlite+aiosqlite:///./class_tracker.db</code> (local) | <code>postgresql://postgres.&lt;REF&gt;:&lt;PASS&gt;@aws-0-&lt;REG&gt;.pooler.supabase.com:6543/postgres</code> (Vercel)</li>
+              <li><code>TEACHER_INVITE_CODE</code>: default <code>TEACH-2026</code> (set private on Vercel)</li>
+              <li><code>CRON_SECRET</code>: random secret protecting <code>/api/cron/eod-sweep</code></li>
+              <li><code>CORS_ORIGINS</code>: <code>http://localhost:3005,http://127.0.0.1:3005</code> (local) | <code>https://team-tasks-hmdr.vercel.app</code> (Vercel)</li>
+              <li><code>EOD_SWEEP_INTERVAL_MINUTES</code> (<code>15</code>), <code>EOD_REMINDER_HOURS_BEFORE</code> (<code>2</code>)</li>
+            </ul>
+            <p style="margin-top:10px;"><strong>Frontend (<code>frontend/.env.local</code> / Vercel <code>team-tasks-hmdr</code>):</strong></p>
+            <ul class="step-list">
+              <li><code>NEXT_PUBLIC_API_URL</code>: <code>http://127.0.0.1:8005</code> (local) | <code>https://team-tasks-xi.vercel.app</code> (Vercel)</li>
+              <li><code>NEXT_PUBLIC_DEV_MODE</code>: <code>true</code> (local) | <code>false</code> (Vercel)</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    function showTab(id, btn) {
+      document.querySelectorAll('.section').forEach(function (el) {
+        el.classList.remove('active');
+      });
+      document.querySelectorAll('.nav-btn').forEach(function (el) {
+        el.classList.remove('active');
+      });
+      document.getElementById(id).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function filterTable(tableId, query) {
+      var q = query.trim().toLowerCase();
+      var rows = document.querySelectorAll('#' + tableId + ' tbody tr');
+      rows.forEach(function (row) {
+        var text = row.textContent.toLowerCase();
+        row.style.display = text.indexOf(q) !== -1 ? '' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>
