@@ -207,7 +207,14 @@ export function StudentRecordView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {record.history.map((item) => {
+              {[
+                ...record.history.filter(
+                  (item) => item.status !== "completed" && item.status !== "completed_late"
+                ),
+                ...record.history.filter(
+                  (item) => item.status === "completed" || item.status === "completed_late"
+                ),
+              ].map((item) => {
                 const progId = progressIdsByTopic[item.topic_id];
                 const canReset =
                   item.status === "completed" || item.status === "completed_late";
