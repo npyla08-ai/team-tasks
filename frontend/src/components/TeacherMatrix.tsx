@@ -68,6 +68,7 @@ function cellAppearance(cell: MatrixCell | undefined) {
 
 export function TeacherMatrix({ matrix, onRefresh }: TeacherMatrixProps) {
   const [filterMode, setFilterMode] = useState<"all" | "stuck" | "pending24">("all");
+  const [batchFilter, setBatchFilter] = useState<string>("all");
   const [sweeping, setSweeping] = useState(false);
   const [sweepMsg, setSweepMsg] = useState<string | null>(null);
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
@@ -79,6 +80,10 @@ export function TeacherMatrix({ matrix, onRefresh }: TeacherMatrixProps) {
   const unreviewedStuck = matrix.stuck_alerts.filter((a) => !a.teacher_reviewed);
 
   const filteredStudents = matrix.students.filter((row) => {
+    if (batchFilter === "unassigned" && row.student.batch_id) return false;
+    if (batchFilter !== "all" && batchFilter !== "unassigned" && row.student.batch_id !== batchFilter) {
+      return false;
+    }
     if (filterMode === "pending24") {
       return Object.values(row.cells).some((c) => c.is_overdue_24h) || row.missed_count > 0;
     }
@@ -496,6 +501,21 @@ export function TeacherMatrix({ matrix, onRefresh }: TeacherMatrixProps) {
             >
               Pending &gt;24h / Missed
             </button>
+            <select
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="all">All Batches ({matrix.students.length})</option>
+              {matrix.batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.student_count})
+                </option>
+              ))}
+              <option value="unassigned">
+                Outside Batch ({matrix.students.filter((s) => !s.student.batch_id).length})
+              </option>
+            </select>
           </div>
 
           <div className="flex items-center gap-4 text-xs text-slate-500">
@@ -552,9 +572,14 @@ export function TeacherMatrix({ matrix, onRefresh }: TeacherMatrixProps) {
                     >
                       {row.student.full_name}
                     </Link>
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-slate-500 block">
                       {row.student.roll_number || row.student.email}
                     </span>
+                    {row.student.batch_name && (
+                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                        {row.student.batch_name}
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-center font-medium text-slate-800">
                     {row.completion_rate}%

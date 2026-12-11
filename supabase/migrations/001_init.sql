@@ -2,6 +2,14 @@
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
+-- 0. Student Batches
+CREATE TABLE IF NOT EXISTS public.batches (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- 1. Profiles (teacher-managed student accounts + teacher accounts)
 CREATE TABLE IF NOT EXISTS public.profiles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -10,6 +18,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     password TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL CHECK (role IN ('teacher', 'student')),
     roll_number TEXT,
+    batch_id UUID REFERENCES public.batches(id) ON DELETE SET NULL,
     github_id TEXT UNIQUE,
     github_username TEXT,
     github_email TEXT,
@@ -29,6 +38,10 @@ CREATE TABLE IF NOT EXISTS public.student_signup_requests (
     reviewed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.batches ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_profiles_batch ON public.profiles(batch_id);
 
 -- 2. Database-backed Auth Sessions (replaces JWT)
 CREATE TABLE IF NOT EXISTS public.user_sessions (

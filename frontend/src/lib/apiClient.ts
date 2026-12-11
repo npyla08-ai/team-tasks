@@ -1,4 +1,5 @@
 import type {
+  Batch,
   ClassDoubt,
   ClassProgressBoard,
   ConfidenceType,
@@ -264,26 +265,67 @@ export const api = {
 
   getStudentDashboard: () => apiFetch<StudentDashboard>("/api/student/dashboard"),
 
-  listStudentAccounts: () => apiFetch<StudentAccount[]>("/api/teacher/students"),
+  listBatches: () => apiFetch<Batch[]>("/api/teacher/batches"),
 
-  createStudentAccount: (payload: {
-    full_name: string;
-    password: string;
-    roll_number?: string;
-    email?: string;
-  }) =>
-    apiFetch<StudentAccount>("/api/teacher/students", {
+  createBatch: (payload: { name: string; description?: string }) =>
+    apiFetch<Batch>("/api/teacher/batches", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
+  updateBatch: (batchId: string, payload: { name?: string; description?: string }) =>
+    apiFetch<Batch>(`/api/teacher/batches/${batchId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteBatch: (batchId: string) =>
+    apiFetch<void>(`/api/teacher/batches/${batchId}`, { method: "DELETE" }),
+
+  bulkAssignBatch: (studentIds: string[], batchId: string | null) =>
+    apiFetch<{ updated: number }>("/api/teacher/batches/assign-students", {
+      method: "POST",
+      body: JSON.stringify({ student_ids: studentIds, batch_id: batchId }),
+    }),
+
+  listStudentAccounts: (batchId?: string) =>
+    apiFetch<StudentAccount[]>(
+      batchId
+        ? `/api/teacher/students?batch_id=${encodeURIComponent(batchId)}`
+        : "/api/teacher/students"
+    ),
+
+  createStudentAccount: (payload: {
+    full_name: string;
+    password?: string;
+    roll_number?: string;
+    email?: string;
+    batch_id?: string | null;
+  }) =>
+    apiFetch<StudentAccount>("/api/teacher/students", {
+      method: "POST",
+      body: JSON.stringify({ password: "", ...payload }),
+    }),
+
   updateStudentAccount: (
     studentId: string,
-    payload: { full_name?: string; email?: string; roll_number?: string }
+    payload: {
+      full_name?: string;
+      email?: string;
+      roll_number?: string;
+      batch_id?: string | null;
+      clear_batch?: boolean;
+    }
   ) =>
     apiFetch<StudentAccount>(`/api/teacher/students/${studentId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    }),
+
+  moveStudentBatch: (studentId: string, batchId: string | null) =>
+    apiFetch<StudentAccount>(`/api/teacher/students/${studentId}/batch`, {
+      method: "PATCH",
+      body: JSON.stringify({ batch_id: batchId }),
     }),
 
   resetStudentPassword: (studentId: string, new_password: string) =>
@@ -302,7 +344,7 @@ export const api = {
 
   approveSignupRequest: (
     requestId: string,
-    payload?: { full_name?: string; roll_number?: string }
+    payload?: { full_name?: string; roll_number?: string; batch_id?: string | null }
   ) =>
     apiFetch<SignupRequestApproveResponse>(`/api/teacher/signup-requests/${requestId}/approve`, {
       method: "POST",

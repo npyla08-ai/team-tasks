@@ -19,11 +19,42 @@ class ProfileOut(BaseModel):
     email: str
     role: RoleType
     roll_number: str | None = None
+    batch_id: str | None = None
+    batch_name: str | None = None
     github_id: str | None = None
     github_username: str | None = None
     github_email: str | None = None
     needs_name_setup: bool = False
     created_at: datetime
+
+
+class BatchCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+
+
+class BatchUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class BatchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    description: str
+    student_count: int = 0
+    created_at: datetime
+
+
+class StudentBatchMoveRequest(BaseModel):
+    batch_id: str | None = None
+
+
+class BulkBatchAssignRequest(BaseModel):
+    student_ids: list[str] = Field(min_length=1)
+    batch_id: str | None = None
 
 
 class StudentAccountOut(ProfileOut):
@@ -80,6 +111,7 @@ class GitHubCallbackResponse(BaseModel):
 class SignupRequestApproveRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=200)
     roll_number: str | None = Field(default=None, max_length=50)
+    batch_id: str | None = None
 
 
 class SignupRequestApproveResponse(BaseModel):
@@ -120,12 +152,15 @@ class StudentAccountCreateRequest(BaseModel):
     password: str = Field(default="", max_length=255)
     roll_number: str | None = Field(default=None, max_length=50)
     email: str | None = Field(default=None, max_length=255)
+    batch_id: str | None = None
 
 
 class StudentAccountUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=200)
     email: str | None = Field(default=None, min_length=3, max_length=255)
     roll_number: str | None = Field(default=None, max_length=50)
+    batch_id: str | None = None
+    clear_batch: bool = False
 
 
 class StudentPasswordResetRequest(BaseModel):
@@ -344,6 +379,7 @@ class TeacherMatrixOut(BaseModel):
     topics: list[TopicClassStatsOut]
     students: list[StudentRowStatsOut]
     stuck_alerts: list[StuckAlertOut]
+    batches: list[BatchOut] = Field(default_factory=list)
     pending_signup_requests_count: int = 0
 
 
@@ -447,6 +483,8 @@ class PeerProgressRowOut(BaseModel):
     student_id: str
     full_name: str
     roll_number: str | None = None
+    batch_id: str | None = None
+    batch_name: str | None = None
     is_me: bool
     completed_count: int
     total_topics: int

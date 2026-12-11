@@ -5,12 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.time_utils import ensure_utc, utcnow
-from app.models.db_models import Profile, StudentTopicProgress, Topic
+from app.models.db_models import Batch, Profile, StudentTopicProgress, Topic
 from app.schemas.schemas import (
     ClassProgressBoardOut,
     ClassProgressTopicOut,
     PeerProgressRowOut,
     PeerTopicCellOut,
+    ProfileOut,
     StudentDashboardOut,
     StudentTopicHistoryItem,
 )
@@ -120,8 +121,14 @@ async def build_student_dashboard(db: AsyncSession, student: Profile) -> Student
     completion_rate = round((completed_count / total_topics) * 100.0, 1) if total_topics > 0 else 0.0
     average_quiz_pct = round(sum(quiz_pcts) / len(quiz_pcts), 1) if quiz_pcts else 0.0
 
+    batch_name: str | None = None
+    if student.batch_id:
+        b_res = await db.execute(select(Batch.name).where(Batch.id == student.batch_id))
+        batch_name = b_res.scalar_one_or_none()
+    student_out = ProfileOut.model_validate(student).model_copy(update={"batch_name": batch_name})
+
     return StudentDashboardOut(
-        student=student,  # type: ignore[arg-type]
+        student=student_out,
         total_topics=total_topics,
         completed_count=completed_count,
         missed_count=missed_count,
@@ -153,6 +160,9 @@ async def build_class_progress(db: AsyncSession, viewer: Profile) -> ClassProgre
 
     prog_res = await db.execute(select(StudentTopicProgress))
     progress_map = {(p.student_id, p.topic_id): p for p in prog_res.scalars().all()}
+
+    batches_res = await db.execute(select(Batch.id, Batch.name))
+    batch_name_map = {bid: bname for bid, bname in batches_res.all()}
 
     now = utcnow()
     total_topics = len(topics)
@@ -201,6 +211,8 @@ async def build_class_progress(db: AsyncSession, viewer: Profile) -> ClassProgre
                 student_id=stu.id,
                 full_name=stu.full_name,
                 roll_number=stu.roll_number,
+                batch_id=stu.batch_id,
+                batch_name=batch_name_map.get(stu.batch_id) if stu.batch_id else None,
                 is_me=stu.id == viewer.id,
                 completed_count=completed_count,
                 total_topics=total_topics,

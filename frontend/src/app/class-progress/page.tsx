@@ -44,6 +44,7 @@ export default function ClassProgressPage() {
   const [board, setBoard] = useState<ClassProgressBoard | null>(null);
   const [fetching, setFetching] = useState(true);
   const [search, setSearch] = useState("");
+  const [batchFilter, setBatchFilter] = useState("all");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -72,12 +73,25 @@ export default function ClassProgressPage() {
     );
   }
 
+  const uniqueBatches = Array.from(
+    new Map(
+      (board?.students ?? [])
+        .filter((s) => s.batch_id && s.batch_name)
+        .map((s) => [s.batch_id as string, s.batch_name as string])
+    ).entries()
+  );
+
   const query = search.trim().toLowerCase();
   const visibleStudents = (board?.students ?? []).filter((s) => {
+    if (batchFilter === "unassigned" && s.batch_id) return false;
+    if (batchFilter !== "all" && batchFilter !== "unassigned" && s.batch_id !== batchFilter) {
+      return false;
+    }
     if (!query) return true;
     return (
       s.full_name.toLowerCase().includes(query) ||
-      (s.roll_number || "").toLowerCase().includes(query)
+      (s.roll_number || "").toLowerCase().includes(query) ||
+      (s.batch_name || "").toLowerCase().includes(query)
     );
   });
 
@@ -168,15 +182,32 @@ export default function ClassProgressPage() {
                   All Students Progress ({board.students.length})
                 </div>
 
-                <div className="relative w-64">
-                  <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Find classmate by name or roll #..."
-                    className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                <div className="flex items-center gap-2.5">
+                  {uniqueBatches.length > 0 && (
+                    <select
+                      value={batchFilter}
+                      onChange={(e) => setBatchFilter(e.target.value)}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="all">All Batches</option>
+                      {uniqueBatches.map(([bid, bname]) => (
+                        <option key={bid} value={bid}>
+                          {bname}
+                        </option>
+                      ))}
+                      <option value="unassigned">Outside Batch</option>
+                    </select>
+                  )}
+                  <div className="relative w-64">
+                    <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Find classmate by name or roll #..."
+                      className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -227,9 +258,16 @@ export default function ClassProgressPage() {
                               </span>
                             )}
                           </div>
-                          {row.roll_number && (
-                            <span className="text-xs text-slate-500">{row.roll_number}</span>
-                          )}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {row.roll_number && (
+                              <span className="text-xs text-slate-500">{row.roll_number}</span>
+                            )}
+                            {row.batch_name && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                                {row.batch_name}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1">

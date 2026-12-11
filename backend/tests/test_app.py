@@ -683,3 +683,102 @@ async def test_class_progress_peer_leaderboard_and_privacy(client: httpx.AsyncCl
     assert "password" not in peer_row
     assert "email" not in peer_row
     assert "doubt_note" not in peer_row["topic_statuses"][topic["id"]]
+
+
+@pytest.mark.asyncio
+async def test_teacher_batches_create_assign_and_move_students(client: httpx.AsyncClient):
+    t_auth = await _register_teacher(client, "t_batch@class.local", "Prof. Batch", "tpassb")
+    t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+    # 1. Teacher creates Batch A and Batch B
+    b1 = (
+        await client.post(
+            "/api/teacher/batches",
+            headers=t_headers,
+            json={"name": "Batch Alpha", "description": "Morning group"},
+        )
+    )
+    assert b1.status_code == 201, b1.text
+    b1_id = b1.json()["id"]
+
+    b2 = (
+        await client.post(
+            "/api/teacher/batches",
+            headers=t_headers,
+            json={"name": "Batch Beta", "description": "Evening group"},
+        )
+    )
+    assert b2.status_code == 201, b2.text
+    b2_id = b2.json()["id"]
+
+    # Duplicate batch name rejected
+    dup_b = await client.post(
+        "/api/teacher/batches",
+        headers=t_headers,
+        json={"name": "batch alpha"},
+    )
+    assert dup_b.status_code == 400
+
+    # 2. Teacher creates one student inside Batch Alpha and one student outside any batch
+    s_in = (
+        await client.post(
+            "/api/teacher/students",
+            headers=t_headers,
+            json={"full_name": "In Batch Student", "batch_id": b1_id, "roll_number": "A-01"},
+        )
+    )
+    assert s_in.status_code == 201, s_in.text
+    assert s_in.json()["batch_id"] == b1_id
+    assert s_in.json()["batch_name"] == "Batch Alpha"
+
+    s_out = (
+        await client.post(
+            "/api/teacher/students",
+            headers=t_headers,
+            json={"full_name": "Outside Student", "roll_number": "U-01"},
+        )
+    )
+    assert s_out.status_code == 201, s_out.text
+    assert s_out.json()["batch_id"] is None
+
+    # Filter students by batch and unassigned
+    alpha_list = (await client.get(f"/api/teacher/students?batch_id={b1_id}", headers=t_headers)).json()
+    assert [s["full_name"] for s in alpha_list] == ["In Batch Student"]
+    unassigned_list = (await client.get("/api/teacher/students?batch_id=unassigned", headers=t_headers)).json()
+    assert [s["full_name"] for s in unassigned_list] == ["Outside Student"]
+
+    # 3. Move outside student into Batch Alpha
+    move1 = await client.patch(
+        f"/api/teacher/students/{s_out.json()['id']}/batch",
+        headers=t_headers,
+        json={"batch_id": b1_id},
+    )
+    assert move1.status_code == 200
+    assert move1.json()["batch_id"] == b1_id
+    assert move1.json()["batch_name"] == "Batch Alpha"
+
+    # 4. Bulk move both students from Batch Alpha to Batch Beta
+    bulk = await client.post(
+        "/api/teacher/batches/assign-students",
+        headers=t_headers,
+        json={"student_ids": [s_in.json()["id"], s_out.json()["id"]], "batch_id": b2_id},
+    )
+    assert bulk.status_code == 200
+    assert bulk.json()["updated"] == 2
+
+    batches_after = (await client.get("/api/teacher/batches", headers=t_headers)).json()
+    counts = {b["name"]: b["student_count"] for b in batches_after}
+    assert counts["Batch Alpha"] == 0
+    assert counts["Batch Beta"] == 2
+
+    # 5. Matrix returns batches & batch_name on each student
+    matrix = (await client.get("/api/teacher/matrix", headers=t_headers)).json()
+    assert len(matrix["batches"]) == 2
+    assert all(row["student"]["batch_name"] == "Batch Beta" for row in matrix["students"])
+
+    # 6. Deleting Batch Beta keeps students intact as Outside Batch (batch_id=None)
+    del_b2 = await client.delete(f"/api/teacher/batches/{b2_id}", headers=t_headers)
+    assert del_b2.status_code == 204
+    remaining_students = (await client.get("/api/teacher/students", headers=t_headers)).json()
+    assert len(remaining_students) == 2
+    assert all(s["batch_id"] is None for s in remaining_students)

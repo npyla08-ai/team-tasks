@@ -9,12 +9,22 @@ export type ProgressStatus =
 export type ConfidenceType = "got_it" | "need_review" | "stuck";
 export type MasteryTier = "green" | "yellow" | "red" | "pending";
 
+export interface Batch {
+  id: string;
+  name: string;
+  description: string;
+  student_count: number;
+  created_at: string;
+}
+
 export interface Profile {
   id: string;
   full_name: string;
   email: string;
   role: RoleType;
   roll_number: string | null;
+  batch_id: string | null;
+  batch_name: string | null;
   github_id: string | null;
   github_username: string | null;
   github_email: string | null;
@@ -222,6 +232,7 @@ export interface TeacherMatrix {
   topics: TopicClassStats[];
   students: StudentRowStats[];
   stuck_alerts: StuckAlert[];
+  batches: Batch[];
   pending_signup_requests_count: number;
 }
 
@@ -300,6 +311,8 @@ export interface PeerProgressRow {
   student_id: string;
   full_name: string;
   roll_number: string | null;
+  batch_id: string | null;
+  batch_name: string | null;
   is_me: boolean;
   completed_count: number;
   total_topics: number;

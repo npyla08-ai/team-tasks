@@ -80,8 +80,19 @@ export function StudentRecordView({
       <div className="bg-white rounded-xl border border-slate-200 p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">{record.student.full_name}</h1>
-            <p className="text-sm text-slate-500">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-2xl font-bold text-slate-900">{record.student.full_name}</h1>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                  record.student.batch_name
+                    ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                    : "bg-slate-100 text-slate-600 border-slate-200"
+                }`}
+              >
+                {record.student.batch_name || "Outside Batch"}
+              </span>
+            </div>
+            <p className="text-sm text-slate-500 mt-0.5">
               {record.student.github_email || record.student.email}
               {record.student.roll_number ? ` · Roll #${record.student.roll_number}` : ""}
               {record.student.github_username ? ` · GitHub @${record.student.github_username}` : ""}

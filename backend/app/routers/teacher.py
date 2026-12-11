@@ -1,8 +1,8 @@
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete, func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -10,6 +10,7 @@ from app.core.auth import require_teacher
 from app.core.database import get_db
 from app.core.time_utils import utcnow
 from app.models.db_models import (
+    Batch,
     Notification,
     Profile,
     QuizSubmission,
@@ -18,6 +19,10 @@ from app.models.db_models import (
     Topic,
 )
 from app.schemas.schemas import (
+    BatchCreateRequest,
+    BatchOut,
+    BatchUpdateRequest,
+    BulkBatchAssignRequest,
     EodSweepResultOut,
     GradedDetail,
     MatrixCellOut,
@@ -29,6 +34,7 @@ from app.schemas.schemas import (
     StudentAccountCreateRequest,
     StudentAccountOut,
     StudentAccountUpdateRequest,
+    StudentBatchMoveRequest,
     StudentDashboardOut,
     StudentPasswordResetRequest,
     StudentRowStatsOut,
@@ -52,18 +58,180 @@ def _slugify_email(full_name: str) -> str:
     return f"{slug}.{suffix}@class.local"
 
 
-# --- Student Account Management (Create, View Passwords, Reset Password, Delete) ---
+async def _batch_name_map(db: AsyncSession) -> dict[str, str]:
+    res = await db.execute(select(Batch.id, Batch.name))
+    return {bid: bname for bid, bname in res.all()}
+
+
+async def _validate_batch_id(db: AsyncSession, batch_id: str | None) -> str | None:
+    if batch_id is None:
+        return None
+    cleaned = batch_id.strip()
+    if not cleaned:
+        return None
+    res = await db.execute(select(Batch.id).where(Batch.id == cleaned))
+    found = res.scalar_one_or_none()
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Batch not found")
+    return found
+
+
+def _to_student_out(stu: Profile, batch_map: dict[str, str]) -> StudentAccountOut:
+    return StudentAccountOut.model_validate(stu).model_copy(
+        update={"batch_name": batch_map.get(stu.batch_id) if stu.batch_id else None}
+    )
+
+
+async def _list_batches_with_counts(db: AsyncSession) -> list[BatchOut]:
+    batches_res = await db.execute(select(Batch).order_by(Batch.name.asc()))
+    batches = list(batches_res.scalars().all())
+    counts_res = await db.execute(
+        select(Profile.batch_id, func.count(Profile.id))
+        .where(Profile.role == "student", Profile.batch_id.is_not(None))
+        .group_by(Profile.batch_id)
+    )
+    count_map = {bid: int(cnt) for bid, cnt in counts_res.all() if bid}
+    return [
+        BatchOut(
+            id=b.id,
+            name=b.name,
+            description=b.description,
+            student_count=count_map.get(b.id, 0),
+            created_at=b.created_at,
+        )
+        for b in batches
+    ]
+
+
+# --- Batch Management (Create, Edit, Delete, Bulk Move Students) ---
+@router.get("/batches", response_model=list[BatchOut])
+async def list_batches(
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> list[BatchOut]:
+    return await _list_batches_with_counts(db)
+
+
+@router.post("/batches", response_model=BatchOut, status_code=status.HTTP_201_CREATED)
+async def create_batch(
+    payload: BatchCreateRequest,
+    teacher: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> BatchOut:
+    name = payload.name.strip()
+    existing = await db.execute(select(Batch.id).where(func.lower(Batch.name) == name.lower()))
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A batch with this name already exists",
+        )
+    batch = Batch(
+        name=name,
+        description=payload.description.strip(),
+        created_by=teacher.id,
+    )
+    db.add(batch)
+    await db.commit()
+    await db.refresh(batch)
+    return BatchOut(
+        id=batch.id,
+        name=batch.name,
+        description=batch.description,
+        student_count=0,
+        created_at=batch.created_at,
+    )
+
+
+@router.patch("/batches/{batch_id}", response_model=BatchOut)
+async def update_batch(
+    batch_id: str,
+    payload: BatchUpdateRequest,
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> BatchOut:
+    res = await db.execute(select(Batch).where(Batch.id == batch_id))
+    batch = res.scalar_one_or_none()
+    if batch is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Batch not found")
+
+    if payload.name is not None:
+        new_name = payload.name.strip()
+        dup = await db.execute(
+            select(Batch.id).where(func.lower(Batch.name) == new_name.lower(), Batch.id != batch_id)
+        )
+        if dup.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Another batch already uses this name",
+            )
+        batch.name = new_name
+
+    if payload.description is not None:
+        batch.description = payload.description.strip()
+
+    await db.commit()
+    await db.refresh(batch)
+    cnt_res = await db.execute(
+        select(func.count(Profile.id)).where(Profile.role == "student", Profile.batch_id == batch.id)
+    )
+    return BatchOut(
+        id=batch.id,
+        name=batch.name,
+        description=batch.description,
+        student_count=int(cnt_res.scalar_one() or 0),
+        created_at=batch.created_at,
+    )
+
+
+@router.delete("/batches/{batch_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_batch(
+    batch_id: str,
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    res = await db.execute(select(Batch).where(Batch.id == batch_id))
+    batch = res.scalar_one_or_none()
+    if batch is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Batch not found")
+    # Explicitly unassign students so they remain in the class outside any batch
+    await db.execute(update(Profile).where(Profile.batch_id == batch_id).values(batch_id=None))
+    await db.delete(batch)
+    await db.commit()
+
+
+@router.post("/batches/assign-students")
+async def bulk_assign_students_to_batch(
+    payload: BulkBatchAssignRequest,
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Move one or more students into a batch, between batches, or outside any batch (batch_id=None)."""
+    target_batch_id = await _validate_batch_id(db, payload.batch_id)
+    res = await db.execute(
+        update(Profile)
+        .where(Profile.role == "student", Profile.id.in_(payload.student_ids))
+        .values(batch_id=target_batch_id)
+    )
+    await db.commit()
+    return {"updated": int(res.rowcount or 0)}
+
+
+# --- Student Account Management ---
 @router.get("/students", response_model=list[StudentAccountOut])
 async def list_student_accounts(
+    batch_id: str | None = Query(default=None),
     _: Profile = Depends(require_teacher),
     db: AsyncSession = Depends(get_db),
 ) -> list[StudentAccountOut]:
-    res = await db.execute(
-        select(Profile)
-        .where(Profile.role == "student")
-        .order_by(Profile.roll_number.asc(), Profile.full_name.asc())
-    )
-    return [StudentAccountOut.model_validate(s) for s in res.scalars().all()]
+    query = select(Profile).where(Profile.role == "student")
+    if batch_id == "unassigned":
+        query = query.where(Profile.batch_id.is_(None))
+    elif batch_id:
+        query = query.where(Profile.batch_id == batch_id)
+    query = query.order_by(Profile.roll_number.asc(), Profile.full_name.asc())
+    res = await db.execute(query)
+    batch_map = await _batch_name_map(db)
+    return [_to_student_out(s, batch_map) for s in res.scalars().all()]
 
 
 @router.post("/students", response_model=StudentAccountOut, status_code=status.HTTP_201_CREATED)
@@ -80,17 +248,42 @@ async def create_student_account(
             detail="A user with this email already exists",
         )
 
+    valid_batch_id = await _validate_batch_id(db, payload.batch_id)
     student = Profile(
         full_name=payload.full_name.strip(),
         email=email,
         password=payload.password,
         role="student",
         roll_number=payload.roll_number.strip() if payload.roll_number else None,
+        batch_id=valid_batch_id,
     )
     db.add(student)
     await db.commit()
     await db.refresh(student)
-    return StudentAccountOut.model_validate(student)
+    batch_map = await _batch_name_map(db)
+    return _to_student_out(student, batch_map)
+
+
+@router.patch("/students/{student_id}/batch", response_model=StudentAccountOut)
+async def move_student_batch(
+    student_id: str,
+    payload: StudentBatchMoveRequest,
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> StudentAccountOut:
+    """Move a student into a batch, between batches, or out of a batch (batch_id=None)."""
+    res = await db.execute(
+        select(Profile).where(Profile.id == student_id, Profile.role == "student")
+    )
+    student = res.scalar_one_or_none()
+    if student is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+
+    student.batch_id = await _validate_batch_id(db, payload.batch_id)
+    await db.commit()
+    await db.refresh(student)
+    batch_map = await _batch_name_map(db)
+    return _to_student_out(student, batch_map)
 
 
 @router.patch("/students/{student_id}", response_model=StudentAccountOut)
@@ -125,9 +318,15 @@ async def update_student_account(
     if payload.roll_number is not None:
         student.roll_number = payload.roll_number.strip() or None
 
+    if payload.clear_batch:
+        student.batch_id = None
+    elif payload.batch_id is not None:
+        student.batch_id = await _validate_batch_id(db, payload.batch_id)
+
     await db.commit()
     await db.refresh(student)
-    return StudentAccountOut.model_validate(student)
+    batch_map = await _batch_name_map(db)
+    return _to_student_out(student, batch_map)
 
 
 @router.patch("/students/{student_id}/password", response_model=StudentAccountOut)
@@ -245,18 +444,26 @@ async def approve_signup_request(
                 if (payload and payload.roll_number is not None)
                 else None
             )
+            chosen_batch_id = (
+                await _validate_batch_id(db, payload.batch_id)
+                if (payload and payload.batch_id)
+                else None
+            )
             student = Profile(
                 full_name=chosen_name,
                 email=candidate_email,
                 password="",
                 role="student",
                 roll_number=chosen_roll,
+                batch_id=chosen_batch_id,
                 github_id=req.github_id,
                 github_username=req.github_username,
                 github_email=req.github_email,
                 needs_name_setup=True,
             )
             db.add(student)
+        elif payload and payload.batch_id:
+            student.batch_id = await _validate_batch_id(db, payload.batch_id)
 
     req.status = "approved"
     req.reviewed_by = teacher.id
@@ -264,9 +471,10 @@ async def approve_signup_request(
     await db.commit()
     await db.refresh(student)
     await db.refresh(req)
+    batch_map = await _batch_name_map(db)
     return SignupRequestApproveResponse(
         request=StudentSignupRequestOut.model_validate(req),
-        student=StudentAccountOut.model_validate(student),
+        student=_to_student_out(student, batch_map),
     )
 
 
@@ -366,6 +574,9 @@ async def get_teacher_matrix(
             )
         )
 
+    batches = await _list_batches_with_counts(db)
+    batch_map = {b.id: b.name for b in batches}
+
     published_topics = [t for t in topics if t.is_published]
     student_rows: list[StudentRowStatsOut] = []
     stuck_alerts: list[StuckAlertOut] = []
@@ -432,7 +643,9 @@ async def get_teacher_matrix(
 
         student_rows.append(
             StudentRowStatsOut(
-                student=ProfileOut.model_validate(stu),
+                student=ProfileOut.model_validate(stu).model_copy(
+                    update={"batch_name": batch_map.get(stu.batch_id) if stu.batch_id else None}
+                ),
                 completion_rate=comp_rate,
                 average_quiz_pct=avg_pct,
                 missed_count=missed_pub,
@@ -453,6 +666,7 @@ async def get_teacher_matrix(
         topics=topic_stats,
         students=student_rows,
         stuck_alerts=stuck_alerts,
+        batches=batches,
         pending_signup_requests_count=pending_signup_requests_count,
     )
 

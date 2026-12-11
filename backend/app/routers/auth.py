@@ -13,7 +13,7 @@ from app.core.github_oauth import (
     sign_oauth_state,
     verify_oauth_state,
 )
-from app.models.db_models import Notification, Profile, StudentSignupRequest, UserSession
+from app.models.db_models import Batch, Notification, Profile, StudentSignupRequest, UserSession
 from app.schemas.schemas import (
     AuthResponse,
     DemoAccountOut,
@@ -54,9 +54,21 @@ def _is_allowed_redirect_uri(redirect_uri: str, settings: Settings) -> bool:
     return False
 
 
+async def _to_profile_out(db: AsyncSession, profile: Profile) -> ProfileOut:
+    batch_name: str | None = None
+    if profile.batch_id:
+        res = await db.execute(select(Batch.name).where(Batch.id == profile.batch_id))
+        batch_name = res.scalar_one_or_none()
+    out = ProfileOut.model_validate(profile)
+    return out.model_copy(update={"batch_name": batch_name})
+
+
 @router.get("/me", response_model=ProfileOut)
-async def get_me(current_user: Profile = Depends(get_current_user)) -> Profile:
-    return current_user
+async def get_me(
+    current_user: Profile = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProfileOut:
+    return await _to_profile_out(db, current_user)
 
 
 @router.patch("/me/profile", response_model=ProfileOut)
@@ -64,7 +76,7 @@ async def update_my_profile(
     payload: ProfileSetupRequest,
     current_user: Profile = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> Profile:
+) -> ProfileOut:
     """Allow authenticated users (especially newly approved students) to set their display name."""
     current_user.full_name = payload.full_name.strip()
     if payload.roll_number is not None:
@@ -72,7 +84,7 @@ async def update_my_profile(
     current_user.needs_name_setup = False
     await db.commit()
     await db.refresh(current_user)
-    return current_user
+    return await _to_profile_out(db, current_user)
 
 
 @router.post("/auth/login", response_model=AuthResponse)
@@ -106,7 +118,7 @@ async def login(
         )
 
     session = await create_user_session(db, matched.id)
-    return AuthResponse(access_token=session.token, profile=ProfileOut.model_validate(matched))
+    return AuthResponse(access_token=session.token, profile=await _to_profile_out(db, matched))
 
 
 @router.post("/auth/dev-demo-login", response_model=AuthResponse)
@@ -132,7 +144,7 @@ async def dev_demo_login(
     if matched is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Demo account not found")
     session = await create_user_session(db, matched.id)
-    return AuthResponse(access_token=session.token, profile=ProfileOut.model_validate(matched))
+    return AuthResponse(access_token=session.token, profile=await _to_profile_out(db, matched))
 
 
 async def _complete_github_login(
@@ -175,7 +187,7 @@ async def _complete_github_login(
         return GitHubCallbackResponse(
             status="authenticated",
             access_token=session.token,
-            profile=ProfileOut.model_validate(profile),
+            profile=await _to_profile_out(db, profile),
         )
 
     req_res = await db.execute(

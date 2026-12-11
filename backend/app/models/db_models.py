@@ -29,6 +29,20 @@ def _uuid_str() -> str:
     return str(uuid.uuid4())
 
 
+class Batch(Base):
+    __tablename__ = "batches"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid_str)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_by: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("profiles.id", ondelete="SET NULL", use_alter=True, name="fk_batches_created_by"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
 class Profile(Base):
     __tablename__ = "profiles"
 
@@ -38,6 +52,9 @@ class Profile(Base):
     password: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # 'teacher' | 'student'
     roll_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    batch_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("batches.id", ondelete="SET NULL"), nullable=True
+    )
     github_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     github_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
     github_email: Mapped[str | None] = mapped_column(String(255), nullable=True)

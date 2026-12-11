@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time_utils import utcnow
 from app.models.db_models import (
+    Batch,
     ClassDoubt,
     Notification,
     Profile,
@@ -30,17 +31,33 @@ async def seed_demo_data(db: AsyncSession) -> None:
         roll_number=None,
     )
     db.add(teacher)
+    await db.flush()
+
+    b1 = Batch(
+        id="30000000-0000-0000-0000-000000000001",
+        name="Morning Batch (DSA-A)",
+        description="9:00 AM - 12:00 PM cohort",
+        created_by=teacher.id,
+    )
+    b2 = Batch(
+        id="30000000-0000-0000-0000-000000000002",
+        name="Evening Batch (DSA-B)",
+        description="5:00 PM - 8:00 PM cohort",
+        created_by=teacher.id,
+    )
+    db.add_all([b1, b2])
+    await db.flush()
 
     demo_students = [
-        ("00000000-0000-0000-0000-000000000101", "Aarav Patel", "aarav@class.local", "CS-01", "", "100101", "aarav-patel"),
-        ("00000000-0000-0000-0000-000000000102", "Maya Lin", "maya@class.local", "CS-02", "", "100102", "maya-lin"),
-        ("00000000-0000-0000-0000-000000000103", "Sofia Garcia", "sofia@class.local", "CS-03", "", "100103", "sofia-garcia"),
-        ("00000000-0000-0000-0000-000000000104", "Liam Chen", "liam@class.local", "CS-04", "", "100104", "liam-chen"),
-        ("00000000-0000-0000-0000-000000000105", "Zara Khan", "zara@class.local", "CS-05", "", "100105", "zara-khan"),
-        ("00000000-0000-0000-0000-000000000106", "Noah Brooks", "noah@class.local", "CS-06", "", "100106", "noah-brooks"),
+        ("00000000-0000-0000-0000-000000000101", "Aarav Patel", "aarav@class.local", "CS-01", "", "100101", "aarav-patel", b1.id),
+        ("00000000-0000-0000-0000-000000000102", "Maya Lin", "maya@class.local", "CS-02", "", "100102", "maya-lin", b1.id),
+        ("00000000-0000-0000-0000-000000000103", "Sofia Garcia", "sofia@class.local", "CS-03", "", "100103", "sofia-garcia", b1.id),
+        ("00000000-0000-0000-0000-000000000104", "Liam Chen", "liam@class.local", "CS-04", "", "100104", "liam-chen", b2.id),
+        ("00000000-0000-0000-0000-000000000105", "Zara Khan", "zara@class.local", "CS-05", "", "100105", "zara-khan", b2.id),
+        ("00000000-0000-0000-0000-000000000106", "Noah Brooks", "noah@class.local", "CS-06", "", "100106", "noah-brooks", None),
     ]
     student_objs: list[Profile] = []
-    for sid, name, email, roll, pw, gh_id, gh_user in demo_students:
+    for sid, name, email, roll, pw, gh_id, gh_user, batch_id in demo_students:
         s = Profile(
             id=sid,
             full_name=name,
@@ -48,6 +65,7 @@ async def seed_demo_data(db: AsyncSession) -> None:
             password=pw,
             role="student",
             roll_number=roll,
+            batch_id=batch_id,
             github_id=gh_id,
             github_username=gh_user,
             github_email=email,

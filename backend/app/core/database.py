@@ -65,11 +65,30 @@ async def ensure_postgres_schema() -> None:
         await conn.execute(
             text("CREATE INDEX IF NOT EXISTS idx_doubts_created ON public.class_doubts(created_at DESC)")
         )
+        await conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS public.batches (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    name TEXT NOT NULL UNIQUE,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+        )
         await conn.execute(text("ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS github_id TEXT"))
         await conn.execute(text("ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS github_username TEXT"))
         await conn.execute(text("ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS github_email TEXT"))
         await conn.execute(
             text("ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS needs_name_setup BOOLEAN NOT NULL DEFAULT FALSE")
+        )
+        await conn.execute(
+            text("ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS batch_id UUID REFERENCES public.batches(id) ON DELETE SET NULL")
+        )
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_profiles_batch ON public.profiles(batch_id)")
         )
         await conn.execute(
             text("CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_github_id ON public.profiles(github_id) WHERE github_id IS NOT NULL")
@@ -140,8 +159,18 @@ async def init_db() -> None:
                     await conn.run_sync(Base.metadata.drop_all)
 
             await conn.run_sync(Base.metadata.create_all)
+            # Add batch_id non-destructively to existing local SQLite profiles table if missing
+            prof_cols_after = await conn.execute(text("PRAGMA table_info(profiles)"))
+            prof_names = {row[1] for row in prof_cols_after.fetchall()}
+            if "batch_id" not in prof_names:
+                await conn.execute(text("ALTER TABLE profiles ADD COLUMN batch_id CHAR(32) REFERENCES batches(id) ON DELETE SET NULL"))
     elif settings.dev_mode:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            # Add batch_id non-destructively to existing local SQLite profiles table if missing
+            prof_cols_after = await conn.execute(text("PRAGMA table_info(profiles)"))
+            prof_names = {row[1] for row in prof_cols_after.fetchall()}
+            if "batch_id" not in prof_names:
+                await conn.execute(text("ALTER TABLE profiles ADD COLUMN batch_id CHAR(32) REFERENCES batches(id) ON DELETE SET NULL"))
     else:
         await ensure_postgres_schema()
