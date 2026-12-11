@@ -162,7 +162,12 @@ export function TeacherMatrix({ matrix, onRefresh }: TeacherMatrixProps) {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <Users className="h-4 w-4" />
-            Manage Students &amp; Passwords
+            Manage Students
+            {matrix.pending_signup_requests_count > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold">
+                {matrix.pending_signup_requests_count}
+              </span>
+            )}
           </Link>
           <button
             type="button"
@@ -182,6 +187,25 @@ export function TeacherMatrix({ matrix, onRefresh }: TeacherMatrixProps) {
           </Link>
         </div>
       </div>
+
+      {matrix.pending_signup_requests_count > 0 && (
+        <div className="rounded-xl bg-amber-50 border border-amber-300 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-amber-950">
+            <Users className="h-4 w-4 text-amber-700 shrink-0" />
+            <span>
+              <strong>{matrix.pending_signup_requests_count}</strong> student{" "}
+              {matrix.pending_signup_requests_count === 1 ? "is" : "are"} waiting for GitHub signup
+              approval.
+            </span>
+          </div>
+          <Link
+            href="/teacher/students"
+            className="px-3.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+          >
+            Review &amp; Accept Requests &rarr;
+          </Link>
+        </div>
+      )}
 
       {sweepMsg && (
         <div className="rounded-lg bg-indigo-50 border border-indigo-200 px-4 py-3 text-sm text-indigo-900 flex items-center justify-between">

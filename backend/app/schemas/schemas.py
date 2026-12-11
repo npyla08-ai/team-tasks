@@ -19,11 +19,72 @@ class ProfileOut(BaseModel):
     email: str
     role: RoleType
     roll_number: str | None = None
+    github_id: str | None = None
+    github_username: str | None = None
+    github_email: str | None = None
+    needs_name_setup: bool = False
     created_at: datetime
 
 
 class StudentAccountOut(ProfileOut):
-    password: str
+    password: str = ""
+
+
+class ProfileSetupRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=200)
+    roll_number: str | None = Field(default=None, max_length=50)
+
+
+class GitHubAuthUrlOut(BaseModel):
+    url: str
+
+
+class GitHubCallbackRequest(BaseModel):
+    code: str = Field(min_length=1)
+    state: str = Field(min_length=1)
+    redirect_uri: str = Field(min_length=1)
+
+
+class GitHubDevSimulateRequest(BaseModel):
+    github_id: str = Field(min_length=1, max_length=64)
+    github_username: str = Field(min_length=1, max_length=100)
+    github_email: str = Field(min_length=3, max_length=255)
+    github_name: str = Field(default="", max_length=200)
+    state: str = Field(min_length=1)
+    redirect_uri: str = Field(min_length=1)
+
+
+class StudentSignupRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    github_id: str
+    github_username: str
+    github_email: str
+    github_name: str
+    avatar_url: str
+    status: Literal["pending", "approved", "rejected"]
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+
+
+class GitHubCallbackResponse(BaseModel):
+    status: Literal["authenticated", "pending_approval", "rejected"]
+    access_token: str | None = None
+    token_type: str = "bearer"
+    profile: ProfileOut | None = None
+    request: StudentSignupRequestOut | None = None
+
+
+class SignupRequestApproveRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=200)
+    roll_number: str | None = Field(default=None, max_length=50)
+
+
+class SignupRequestApproveResponse(BaseModel):
+    request: StudentSignupRequestOut
+    student: StudentAccountOut
 
 
 class DemoAccountOut(BaseModel):
@@ -56,7 +117,7 @@ class AuthResponse(BaseModel):
 
 class StudentAccountCreateRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=200)
-    password: str = Field(min_length=2, max_length=255)
+    password: str = Field(default="", max_length=255)
     roll_number: str | None = Field(default=None, max_length=50)
     email: str | None = Field(default=None, max_length=255)
 
@@ -283,6 +344,7 @@ class TeacherMatrixOut(BaseModel):
     topics: list[TopicClassStatsOut]
     students: list[StudentRowStatsOut]
     stuck_alerts: list[StuckAlertOut]
+    pending_signup_requests_count: int = 0
 
 
 class TeacherRemarkRequest(BaseModel):

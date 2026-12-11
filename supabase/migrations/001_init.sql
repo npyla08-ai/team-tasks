@@ -10,6 +10,23 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     password TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL CHECK (role IN ('teacher', 'student')),
     roll_number TEXT,
+    github_id TEXT UNIQUE,
+    github_username TEXT,
+    github_email TEXT,
+    needs_name_setup BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.student_signup_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    github_id TEXT NOT NULL UNIQUE,
+    github_username TEXT NOT NULL,
+    github_email TEXT NOT NULL,
+    github_name TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    reviewed_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    reviewed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -90,7 +107,8 @@ CREATE TABLE IF NOT EXISTS public.notifications (
             'student_stuck',
             'teacher_feedback',
             'new_doubt',
-            'doubt_answered'
+            'doubt_answered',
+            'signup_request'
         )
     ),
     title TEXT NOT NULL,
@@ -123,3 +141,4 @@ CREATE TABLE IF NOT EXISTS public.class_doubts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_doubts_created ON public.class_doubts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_signup_requests_status ON public.student_signup_requests(status, created_at DESC);

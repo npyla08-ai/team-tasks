@@ -38,6 +38,27 @@ class Profile(Base):
     password: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # 'teacher' | 'student'
     roll_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    github_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    github_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    github_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    needs_name_setup: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class StudentSignupRequest(Base):
+    __tablename__ = "student_signup_requests"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid_str)
+    github_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    github_username: Mapped[str] = mapped_column(String(100), nullable=False)
+    github_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    github_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    avatar_url: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)  # pending | approved | rejected
+    reviewed_by: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
@@ -143,7 +164,7 @@ class Notification(Base):
     )
     type: Mapped[str] = mapped_column(
         String(30), nullable=False
-    )  # topic_published | eod_reminder | eod_missed | student_stuck | teacher_feedback | new_doubt | doubt_answered
+    )  # topic_published | eod_reminder | eod_missed | student_stuck | teacher_feedback | new_doubt | doubt_answered | signup_request
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     link_path: Mapped[str] = mapped_column(String(255), default="/dashboard", nullable=False)

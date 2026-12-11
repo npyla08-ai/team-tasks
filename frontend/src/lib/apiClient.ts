@@ -4,13 +4,16 @@ import type {
   ConfidenceType,
   DemoAccount,
   EodSweepResult,
+  GitHubCallbackResponse,
   NotificationList,
   Profile,
   ProgressRecord,
   QuizSubmitResponse,
   RoleType,
+  SignupRequestApproveResponse,
   StudentAccount,
   StudentDashboard,
+  StudentSignupRequest,
   TeacherMatrix,
   TopicDetail,
   TopicStudentSubmission,
@@ -119,7 +122,59 @@ export const api = {
     return profile;
   },
 
+  updateMyProfile: async (payload: { full_name: string; roll_number?: string }) => {
+    const profile = await apiFetch<Profile>("/api/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    setCachedProfile(profile);
+    return profile;
+  },
+
   listDemoAccounts: () => apiFetch<DemoAccount[]>("/api/auth/demo-accounts"),
+
+  devDemoLogin: async (payload: { identifier: string; password: string; role: RoleType }) => {
+    const res = await apiFetch<{ access_token: string; profile: Profile }>("/api/auth/dev-demo-login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setCachedProfile(res.profile);
+    return res;
+  },
+
+  getGitHubAuthUrl: (redirectUri: string) =>
+    apiFetch<{ url: string }>(
+      `/api/auth/github/url?redirect_uri=${encodeURIComponent(redirectUri)}`
+    ),
+
+  githubCallback: async (payload: { code: string; state: string; redirect_uri: string }) => {
+    const res = await apiFetch<GitHubCallbackResponse>("/api/auth/github/callback", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    if (res.status === "authenticated" && res.profile) {
+      setCachedProfile(res.profile);
+    }
+    return res;
+  },
+
+  githubDevSimulate: async (payload: {
+    github_id: string;
+    github_username: string;
+    github_email: string;
+    github_name: string;
+    state: string;
+    redirect_uri: string;
+  }) => {
+    const res = await apiFetch<GitHubCallbackResponse>("/api/auth/github/dev-simulate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    if (res.status === "authenticated" && res.profile) {
+      setCachedProfile(res.profile);
+    }
+    return res;
+  },
 
   login: async (payload: { identifier: string; password: string; role: RoleType }) => {
     const res = await apiFetch<{ access_token: string; profile: Profile }>("/api/auth/login", {
@@ -239,6 +294,22 @@ export const api = {
 
   deleteStudentAccount: (studentId: string) =>
     apiFetch<void>(`/api/teacher/students/${studentId}`, { method: "DELETE" }),
+
+  listSignupRequests: () => apiFetch<StudentSignupRequest[]>("/api/teacher/signup-requests"),
+
+  approveSignupRequest: (
+    requestId: string,
+    payload?: { full_name?: string; roll_number?: string }
+  ) =>
+    apiFetch<SignupRequestApproveResponse>(`/api/teacher/signup-requests/${requestId}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  rejectSignupRequest: (requestId: string) =>
+    apiFetch<StudentSignupRequest>(`/api/teacher/signup-requests/${requestId}/reject`, {
+      method: "POST",
+    }),
 
   getTeacherMatrix: () => apiFetch<TeacherMatrix>("/api/teacher/matrix"),
 

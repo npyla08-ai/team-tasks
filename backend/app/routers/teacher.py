@@ -13,6 +13,7 @@ from app.models.db_models import (
     Notification,
     Profile,
     QuizSubmission,
+    StudentSignupRequest,
     StudentTopicProgress,
     Topic,
 )
@@ -23,12 +24,15 @@ from app.schemas.schemas import (
     ProfileOut,
     ProgressOut,
     QuizResetRequest,
+    SignupRequestApproveRequest,
+    SignupRequestApproveResponse,
     StudentAccountCreateRequest,
     StudentAccountOut,
     StudentAccountUpdateRequest,
     StudentDashboardOut,
     StudentPasswordResetRequest,
     StudentRowStatsOut,
+    StudentSignupRequestOut,
     StuckAlertOut,
     TeacherMatrixOut,
     TeacherRemarkRequest,
@@ -160,6 +164,118 @@ async def delete_student_account(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
     await db.delete(student)
     await db.commit()
+
+
+# --- GitHub Student Signup Requests (Pending Approval -> Create Student Profile) ---
+@router.get("/signup-requests", response_model=list[StudentSignupRequestOut])
+async def list_signup_requests(
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> list[StudentSignupRequestOut]:
+    res = await db.execute(
+        select(StudentSignupRequest).order_by(StudentSignupRequest.created_at.desc())
+    )
+    requests = list(res.scalars().all())
+    order_rank = {"pending": 0, "rejected": 1, "approved": 2}
+    requests.sort(key=lambda r: order_rank.get(r.status, 3))
+    return [StudentSignupRequestOut.model_validate(r) for r in requests]
+
+
+@router.post("/signup-requests/{request_id}/approve", response_model=SignupRequestApproveResponse)
+async def approve_signup_request(
+    request_id: str,
+    payload: SignupRequestApproveRequest | None = None,
+    teacher: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> SignupRequestApproveResponse:
+    res = await db.execute(
+        select(StudentSignupRequest).where(StudentSignupRequest.id == request_id)
+    )
+    req = res.scalar_one_or_none()
+    if req is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Signup request not found")
+
+    existing_res = await db.execute(
+        select(Profile).where(Profile.github_id == req.github_id)
+    )
+    student = existing_res.scalar_one_or_none()
+
+    if student is None:
+        # Check email collision
+        candidate_email = req.github_email.strip().lower()
+        email_check = await db.execute(
+            select(Profile).where(func.lower(Profile.email) == candidate_email)
+        )
+        existing_by_email = email_check.scalar_one_or_none()
+        if existing_by_email is not None:
+            if existing_by_email.role == "teacher":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="This GitHub email belongs to an existing teacher account.",
+                )
+            if existing_by_email.github_id is None:
+                existing_by_email.github_id = req.github_id
+                existing_by_email.github_username = req.github_username
+                existing_by_email.github_email = req.github_email
+                student = existing_by_email
+            else:
+                candidate_email = f"{req.github_username.lower()}.{req.github_id}@users.noreply.github.com"
+
+        if student is None:
+            chosen_name = (
+                payload.full_name.strip()
+                if (payload and payload.full_name and payload.full_name.strip())
+                else (req.github_name.strip() or req.github_username)
+            )
+            chosen_roll = (
+                payload.roll_number.strip() or None
+                if (payload and payload.roll_number is not None)
+                else None
+            )
+            student = Profile(
+                full_name=chosen_name,
+                email=candidate_email,
+                password="",
+                role="student",
+                roll_number=chosen_roll,
+                github_id=req.github_id,
+                github_username=req.github_username,
+                github_email=req.github_email,
+                needs_name_setup=True,
+            )
+            db.add(student)
+
+    req.status = "approved"
+    req.reviewed_by = teacher.id
+    req.reviewed_at = utcnow()
+    await db.commit()
+    await db.refresh(student)
+    await db.refresh(req)
+    return SignupRequestApproveResponse(
+        request=StudentSignupRequestOut.model_validate(req),
+        student=StudentAccountOut.model_validate(student),
+    )
+
+
+@router.post("/signup-requests/{request_id}/reject", response_model=StudentSignupRequestOut)
+async def reject_signup_request(
+    request_id: str,
+    teacher: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> StudentSignupRequestOut:
+    res = await db.execute(
+        select(StudentSignupRequest).where(StudentSignupRequest.id == request_id)
+    )
+    req = res.scalar_one_or_none()
+    if req is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Signup request not found")
+
+    req.status = "rejected"
+    req.reviewed_by = teacher.id
+    req.reviewed_at = utcnow()
+    await db.commit()
+    await db.refresh(req)
+    return StudentSignupRequestOut.model_validate(req)
 
 
 # --- Matrix & Topic Submissions ---
@@ -315,10 +431,16 @@ async def get_teacher_matrix(
         key=lambda a: (a.teacher_reviewed, 0 if a.confidence == "stuck" else 1, a.student_name)
     )
 
+    pending_req_count_res = await db.execute(
+        select(func.count(StudentSignupRequest.id)).where(StudentSignupRequest.status == "pending")
+    )
+    pending_signup_requests_count = int(pending_req_count_res.scalar_one() or 0)
+
     return TeacherMatrixOut(
         topics=topic_stats,
         students=student_rows,
         stuck_alerts=stuck_alerts,
+        pending_signup_requests_count=pending_signup_requests_count,
     )
 
 

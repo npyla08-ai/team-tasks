@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     cron_secret: str = ""
     enable_scheduler: bool | None = None
 
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_oauth_state_secret: str = ""
+
     eod_sweep_interval_minutes: int = 15
     eod_reminder_hours_before: int = 2
     cors_origins: str = "http://localhost:3005,http://127.0.0.1:3005"

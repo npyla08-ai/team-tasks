@@ -82,8 +82,10 @@ export function StudentRecordView({
           <div>
             <h1 className="text-2xl font-bold text-slate-900">{record.student.full_name}</h1>
             <p className="text-sm text-slate-500">
-              {record.student.email}
+              {record.student.github_email || record.student.email}
               {record.student.roll_number ? ` · Roll #${record.student.roll_number}` : ""}
+              {record.student.github_username ? ` · GitHub @${record.student.github_username}` : ""}
+              {record.student.github_id ? ` (ID: ${record.student.github_id})` : ""}
             </p>
           </div>
           {isTeacherView && (

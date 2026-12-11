@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import {
   api,
@@ -15,6 +15,7 @@ import type { Profile } from "./types";
 
 export function useAuth(requiredRole?: "teacher" | "student") {
   const router = useRouter();
+  const pathname = usePathname();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -29,10 +30,21 @@ export function useAuth(requiredRole?: "teacher" | "student") {
       };
     }
 
+    const handleProfile = (p: Profile) => {
+      if (requiredRole && p.role !== requiredRole) {
+        router.replace("/dashboard");
+        return false;
+      }
+      if (p.role === "student" && p.needs_name_setup && pathname !== "/onboarding") {
+        router.replace("/onboarding");
+        return false;
+      }
+      return true;
+    };
+
     const cached = getCachedProfile();
     if (cached) {
-      if (requiredRole && cached.role !== requiredRole) {
-        router.replace("/dashboard");
+      if (!handleProfile(cached)) {
         return () => {
           active = false;
         };
@@ -45,10 +57,7 @@ export function useAuth(requiredRole?: "teacher" | "student") {
       .getMe()
       .then((me) => {
         if (!active) return;
-        if (requiredRole && me.role !== requiredRole) {
-          router.replace("/dashboard");
-          return;
-        }
+        if (!handleProfile(me)) return;
         setProfile(me);
         setLoading(false);
       })
@@ -72,7 +81,7 @@ export function useAuth(requiredRole?: "teacher" | "student") {
     return () => {
       active = false;
     };
-  }, [requiredRole, router]);
+  }, [requiredRole, router, pathname]);
 
   return { profile, loading, authError };
 }

@@ -2,29 +2,31 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, KeyRound, Pencil, Trash2, UserPlus, Users } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Github,
+  Pencil,
+  Trash2,
+  UserPlus,
+  Users,
+  XCircle,
+} from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
 import { api } from "@/lib/apiClient";
-import type { StudentAccount } from "@/lib/types";
+import type { StudentAccount, StudentSignupRequest } from "@/lib/types";
 import { useAuth } from "@/lib/useAuth";
 
 export default function ManageStudentsPage() {
   const { profile, loading } = useAuth("teacher");
   const [students, setStudents] = useState<StudentAccount[]>([]);
+  const [requests, setRequests] = useState<StudentSignupRequest[]>([]);
   const [fetching, setFetching] = useState(true);
 
-  const [fullName, setFullName] = useState("");
-  const [password, setPassword] = useState("");
-  const [rollNumber, setRollNumber] = useState("");
-  const [email, setEmail] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [visiblePwIds, setVisiblePwIds] = useState<Record<string, boolean>>({});
-  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
-  const [newPasswordDraft, setNewPasswordDraft] = useState("");
-  const [savingReset, setSavingReset] = useState(false);
+  const [rollDrafts, setRollDrafts] = useState<Record<string, string>>({});
+  const [busyReqId, setBusyReqId] = useState<string | null>(null);
+  const [reqError, setReqError] = useState<string | null>(null);
 
   const [editTargetId, setEditTargetId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -33,10 +35,15 @@ export default function ManageStudentsPage() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [tableError, setTableError] = useState<string | null>(null);
 
-  const loadStudents = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setFetching(true);
     try {
-      setStudents(await api.listStudentAccounts());
+      const [stuList, reqList] = await Promise.all([
+        api.listStudentAccounts(),
+        api.listSignupRequests(),
+      ]);
+      setStudents(stuList);
+      setRequests(reqList);
     } finally {
       setFetching(false);
     }
@@ -44,52 +51,40 @@ export default function ManageStudentsPage() {
 
   useEffect(() => {
     if (profile) {
-      loadStudents();
+      loadData();
     }
-  }, [profile, loadStudents]);
+  }, [profile, loadData]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setCreating(true);
+  const handleApproveRequest = async (req: StudentSignupRequest) => {
+    setReqError(null);
+    setBusyReqId(req.id);
     try {
-      await api.createStudentAccount({
-        full_name: fullName.trim(),
-        password,
-        roll_number: rollNumber.trim() || undefined,
-        email: email.trim() || undefined,
-      });
-      setFullName("");
-      setPassword("");
-      setRollNumber("");
-      setEmail("");
-      await loadStudents();
+      const roll = rollDrafts[req.id]?.trim();
+      await api.approveSignupRequest(req.id, roll ? { roll_number: roll } : undefined);
+      await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create student");
+      setReqError(err instanceof Error ? err.message : "Failed to approve request");
     } finally {
-      setCreating(false);
+      setBusyReqId(null);
     }
   };
 
-  const handleResetPassword = async (studentId: string) => {
-    if (!newPasswordDraft.trim()) return;
-    setSavingReset(true);
-    setTableError(null);
+  const handleRejectRequest = async (req: StudentSignupRequest) => {
+    if (!window.confirm(`Decline GitHub join request from @${req.github_username}?`)) return;
+    setReqError(null);
+    setBusyReqId(req.id);
     try {
-      const updated = await api.resetStudentPassword(studentId, newPasswordDraft);
-      setStudents((prev) => prev.map((s) => (s.id === studentId ? updated : s)));
-      setResetTargetId(null);
-      setNewPasswordDraft("");
+      await api.rejectSignupRequest(req.id);
+      await loadData();
     } catch (err) {
-      setTableError(err instanceof Error ? err.message : "Failed to reset password");
+      setReqError(err instanceof Error ? err.message : "Failed to decline request");
     } finally {
-      setSavingReset(false);
+      setBusyReqId(null);
     }
   };
 
   const startEdit = (stu: StudentAccount) => {
     setTableError(null);
-    setResetTargetId(null);
     setEditTargetId(stu.id);
     setEditName(stu.full_name);
     setEditEmail(stu.email);
@@ -132,14 +127,20 @@ export default function ManageStudentsPage() {
     );
   }
 
+  const pendingRequests = requests.filter((r) => r.status === "pending");
+  const rejectedRequests = requests.filter((r) => r.status === "rejected");
+
   return (
     <AppShell profile={profile}>
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Manage Student Accounts</h1>
+            <h1 className="text-2xl font-bold text-slate-900">
+              Manage Students &amp; GitHub Requests
+            </h1>
             <p className="text-sm text-slate-500">
-              Create student logins using names &amp; passwords, view saved passwords, or reset them anytime.
+              Accept student GitHub signup requests to create their accounts, and view saved GitHub
+              emails and IDs.
             </p>
           </div>
           <Link
@@ -150,107 +151,133 @@ export default function ManageStudentsPage() {
           </Link>
         </div>
 
-        {/* Create Student Form */}
-        <form
-          onSubmit={handleCreate}
-          className="bg-white rounded-xl border border-slate-200 p-6 space-y-4"
-        >
-          <div className="flex items-center gap-2 font-semibold text-base text-slate-900">
-            <UserPlus className="h-4 w-4 text-indigo-600" /> Add New Student Account
+        {/* Pending GitHub Join Requests */}
+        <div className="bg-white rounded-xl border border-indigo-200 overflow-hidden shadow-sm">
+          <div className="px-6 py-4 bg-indigo-50/70 border-b border-indigo-200 flex items-center justify-between">
+            <div className="flex items-center gap-2 font-semibold text-base text-slate-900">
+              <UserPlus className="h-4 w-4 text-indigo-600" />
+              Pending GitHub Join Requests ({pendingRequests.length})
+            </div>
+            <span className="text-xs text-slate-600">
+              Students sign in with GitHub &amp; choose their username after approval
+            </span>
           </div>
 
-          {error && (
-            <div className="rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm text-rose-800">
-              {error}
+          {reqError && (
+            <div className="mx-6 mt-4 rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-sm text-rose-800">
+              {reqError}
             </div>
           )}
 
-          <div className="grid grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Student Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g., Riya Sharma"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+          {pendingRequests.length === 0 ? (
+            <div className="p-6 text-sm text-slate-500 flex items-center gap-2">
+              <Clock className="h-4 w-4 text-slate-400" />
+              No pending GitHub join requests right now.
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Password *
-              </label>
-              <input
-                type="text"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="e.g., riya2026"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Roll # (optional)
-              </label>
-              <input
-                type="text"
-                value={rollNumber}
-                onChange={(e) => setRollNumber(e.target.value)}
-                placeholder="e.g., CS-07"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Email (auto if blank)
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="riya@class.local"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-          </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {pendingRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/60"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900">
+                        {req.github_name || req.github_username}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 text-white text-xs font-medium">
+                        <Github className="h-3 w-3" /> @{req.github_username}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[11px] font-semibold">
+                        Pending Approval
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600 flex items-center gap-3 flex-wrap">
+                      <span>
+                        <strong>GitHub Email:</strong> {req.github_email}
+                      </span>
+                      <span>
+                        <strong>GitHub ID:</strong>{" "}
+                        <code className="px-1.5 py-0.5 rounded bg-slate-100 font-mono">
+                          {req.github_id}
+                        </code>
+                      </span>
+                      <span className="text-slate-400">
+                        Requested {new Date(req.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={creating}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50"
-            >
-              <UserPlus className="h-4 w-4" />
-              {creating ? "Creating..." : "Create Student Account"}
-            </button>
-          </div>
-        </form>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={rollDrafts[req.id] ?? ""}
+                      onChange={(e) =>
+                        setRollDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                      }
+                      placeholder="Roll # (optional)"
+                      className="w-32 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyReqId === req.id}
+                      onClick={() => handleApproveRequest(req)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {busyReqId === req.id ? "Accepting..." : "Accept & Create"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyReqId === req.id}
+                      onClick={() => handleRejectRequest(req)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
-        {/* Roster & Saved Passwords Table */}
+          {rejectedRequests.length > 0 && (
+            <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 space-y-2">
+              <div className="text-xs font-semibold text-slate-600">
+                Declined Requests ({rejectedRequests.length})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {rejectedRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-600"
+                  >
+                    <span>
+                      @{req.github_username} ({req.github_email})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyReqId === req.id}
+                      onClick={() => handleApproveRequest(req)}
+                      className="text-emerald-700 font-semibold hover:underline"
+                    >
+                      Accept Anyway
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Roster & Saved GitHub Accounts Table */}
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold text-base text-slate-900">
               <Users className="h-4 w-4 text-indigo-600" />
-              Student Roster &amp; Saved Passwords ({students.length})
+              Approved Student Roster &amp; GitHub Details ({students.length})
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const allShown = students.every((s) => visiblePwIds[s.id]);
-                const next: Record<string, boolean> = {};
-                students.forEach((s) => {
-                  next[s.id] = !allShown;
-                });
-                setVisiblePwIds(next);
-              }}
-              className="text-xs font-semibold text-indigo-600 hover:underline"
-            >
-              Toggle All Passwords
-            </button>
           </div>
 
           {tableError && (
@@ -264,15 +291,14 @@ export default function ManageStudentsPage() {
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
                   <th className="py-3 px-4">Roll #</th>
-                  <th className="py-3 px-4">Student Name</th>
-                  <th className="py-3 px-4">Login Email</th>
-                  <th className="py-3 px-4">Saved Password</th>
+                  <th className="py-3 px-4">Chosen Name</th>
+                  <th className="py-3 px-4">GitHub Email</th>
+                  <th className="py-3 px-4">GitHub ID &amp; Handle</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {students.map((stu) => {
-                  const shown = Boolean(visiblePwIds[stu.id]);
                   const isEditing = editTargetId === stu.id;
                   return (
                     <tr key={stu.id} className="hover:bg-slate-50/70">
@@ -299,12 +325,19 @@ export default function ManageStudentsPage() {
                             className="w-44 rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
                           />
                         ) : (
-                          <Link
-                            href={`/teacher/students/${stu.id}`}
-                            className="hover:text-indigo-600"
-                          >
-                            {stu.full_name}
-                          </Link>
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={`/teacher/students/${stu.id}`}
+                              className="hover:text-indigo-600"
+                            >
+                              {stu.full_name}
+                            </Link>
+                            {stu.needs_name_setup && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                Awaiting name setup
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-4 text-slate-600 text-xs">
@@ -313,54 +346,27 @@ export default function ManageStudentsPage() {
                             type="email"
                             value={editEmail}
                             onChange={(e) => setEditEmail(e.target.value)}
-                            placeholder="student@class.local"
+                            placeholder="student@example.com"
                             className="w-52 rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
                           />
                         ) : (
-                          stu.email
+                          stu.github_email || stu.email
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <code className="px-2 py-0.5 rounded bg-slate-100 text-xs font-mono text-slate-800">
-                            {shown ? stu.password : "••••••••"}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setVisiblePwIds((prev) => ({ ...prev, [stu.id]: !shown }))
-                            }
-                            className="p-1 text-slate-400 hover:text-slate-700"
-                            title={shown ? "Hide password" : "View password"}
-                          >
-                            {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                          </button>
-                        </div>
-                        {resetTargetId === stu.id && (
-                          <div className="mt-2 flex items-center gap-2">
-                            <input
-                              type="text"
-                              value={newPasswordDraft}
-                              onChange={(e) => setNewPasswordDraft(e.target.value)}
-                              placeholder="New password..."
-                              className="w-36 rounded-md border border-slate-300 px-2.5 py-1 text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={savingReset}
-                              onClick={() => handleResetPassword(stu.id)}
-                              className="px-2.5 py-1 rounded bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50"
-                            >
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setResetTargetId(null)}
-                              className="px-2 py-1 rounded border border-slate-200 text-xs text-slate-600"
-                            >
-                              Cancel
-                            </button>
+                        {stu.github_id ? (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <code className="px-2 py-0.5 rounded bg-slate-100 text-xs font-mono text-slate-800">
+                              ID: {stu.github_id}
+                            </code>
+                            {stu.github_username && (
+                              <span className="inline-flex items-center gap-1 text-xs text-slate-600">
+                                <Github className="h-3.5 w-3.5" /> @{stu.github_username}
+                              </span>
+                            )}
                           </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">Not linked</span>
                         )}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -392,20 +398,9 @@ export default function ManageStudentsPage() {
                               >
                                 <Pencil className="h-3.5 w-3.5" /> Edit
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditTargetId(null);
-                                  setResetTargetId(stu.id);
-                                  setNewPasswordDraft("");
-                                }}
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
-                              >
-                                <KeyRound className="h-3.5 w-3.5" /> Reset Password
-                              </button>
                               <Link
                                 href={`/teacher/students/${stu.id}`}
-                                className="text-xs font-medium text-slate-600 hover:text-slate-900"
+                                className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
                               >
                                 Record
                               </Link>
@@ -427,7 +422,8 @@ export default function ManageStudentsPage() {
                 {!fetching && students.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-500">
-                      No students created yet. Add your first student above.
+                      No approved students yet. Ask students to sign in with GitHub and accept their
+                      requests above.
                     </td>
                   </tr>
                 )}

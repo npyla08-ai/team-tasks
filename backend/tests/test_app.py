@@ -16,8 +16,11 @@ if os.path.exists(_TEST_DB_FILE):
 os.environ["DEV_MODE"] = "true"
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB_FILE}"
 
+from urllib.parse import parse_qs, urlsplit
+
 from app.core.config import Settings  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
+from app.core.github_oauth import GitHubUserInfo  # noqa: E402
 from app.core.time_utils import utcnow  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.db_models import Topic  # noqa: E402
@@ -62,33 +65,251 @@ async def _register_teacher(client: httpx.AsyncClient, email: str, name: str, pa
     return resp.json()
 
 
+async def _login_student_demo(client: httpx.AsyncClient, identifier: str) -> dict:
+    resp = await client.post(
+        "/api/auth/dev-demo-login",
+        json={"identifier": identifier, "password": "demo", "role": "student"},
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
 @pytest.mark.asyncio
-async def test_teacher_creates_views_resets_student_passwords_and_rbac(client: httpx.AsyncClient):
+async def test_student_github_signup_request_teacher_approval_and_username_setup(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+    import app.routers.auth as auth_router
+
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "gh-client-123")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "gh-secret-456")
+    get_settings.cache_clear()
+
+    try:
+        t_auth = await _register_teacher(client, "t_gh@class.local", "Prof. GitHub", "tpass1")
+        t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+        # Direct student password login is disabled (GitHub-only for students)
+        pw_login = await client.post(
+            "/api/auth/login",
+            json={"identifier": "anyone", "password": "secret", "role": "student"},
+        )
+        assert pw_login.status_code == 400
+
+        # Mock GitHub OAuth exchange
+        fake_gh = GitHubUserInfo(
+            github_id="98765432",
+            github_username="riya-dev",
+            github_email="riya.gh@example.com",
+            github_name="Riya GH",
+            avatar_url="https://avatars.githubusercontent.com/u/98765432",
+        )
+
+        async def _mock_exchange(client_id: str, client_secret: str, code: str, redirect_uri: str):
+            assert client_id == "gh-client-123"
+            assert client_secret == "gh-secret-456"
+            assert code == "test-code"
+            return fake_gh
+
+        monkeypatch.setattr(auth_router, "exchange_github_code", _mock_exchange)
+
+        # 1. Student requests GitHub OAuth URL and completes first-time callback
+        redirect_uri = "http://localhost:3005/auth/github/callback"
+        url_res = await client.get(f"/api/auth/github/url?redirect_uri={redirect_uri}")
+        assert url_res.status_code == 200, url_res.text
+        state = parse_qs(urlsplit(url_res.json()["url"]).query)["state"][0]
+
+        cb1 = await client.post(
+            "/api/auth/github/callback",
+            json={"code": "test-code", "state": state, "redirect_uri": redirect_uri},
+        )
+        assert cb1.status_code == 200, cb1.text
+        cb1_data = cb1.json()
+        assert cb1_data["status"] == "pending_approval"
+        assert cb1_data["access_token"] is None
+        assert cb1_data["request"]["github_id"] == "98765432"
+        assert cb1_data["request"]["github_email"] == "riya.gh@example.com"
+
+        # Teacher receives notification and sees pending request in portal & matrix
+        t_notifs = (await client.get("/api/notifications", headers=t_headers)).json()
+        assert any(n["type"] == "signup_request" and "riya-dev" in n["title"] for n in t_notifs["items"])
+
+        matrix = (await client.get("/api/teacher/matrix", headers=t_headers)).json()
+        assert matrix["pending_signup_requests_count"] == 1
+
+        reqs = (await client.get("/api/teacher/signup-requests", headers=t_headers)).json()
+        assert len(reqs) == 1
+        req_id = reqs[0]["id"]
+        assert reqs[0]["status"] == "pending"
+
+        # 2. Teacher accepts request -> creates student account with GitHub ID & email
+        approve_res = await client.post(
+            f"/api/teacher/signup-requests/{req_id}/approve",
+            headers=t_headers,
+            json={"roll_number": "CS-77"},
+        )
+        assert approve_res.status_code == 200, approve_res.text
+        approved = approve_res.json()
+        assert approved["request"]["status"] == "approved"
+        assert approved["student"]["github_id"] == "98765432"
+        assert approved["student"]["github_email"] == "riya.gh@example.com"
+        assert approved["student"]["roll_number"] == "CS-77"
+        assert approved["student"]["needs_name_setup"] is True
+
+        # 3. Student logs in again with GitHub -> gets session token & needs_name_setup == True
+        url_res2 = await client.get(f"/api/auth/github/url?redirect_uri={redirect_uri}")
+        state2 = parse_qs(urlsplit(url_res2.json()["url"]).query)["state"][0]
+        cb2 = await client.post(
+            "/api/auth/github/callback",
+            json={"code": "test-code", "state": state2, "redirect_uri": redirect_uri},
+        )
+        assert cb2.status_code == 200, cb2.text
+        cb2_data = cb2.json()
+        assert cb2_data["status"] == "authenticated"
+        assert cb2_data["access_token"]
+        assert cb2_data["profile"]["needs_name_setup"] is True
+
+        stu_headers = {"Authorization": f"Bearer {cb2_data['access_token']}"}
+        # Student cannot access teacher endpoints
+        assert (await client.get("/api/teacher/students", headers=stu_headers)).status_code == 403
+        assert (await client.get("/api/teacher/matrix", headers=stu_headers)).status_code == 403
+
+        # 4. Student chooses their display name/username after login
+        setup_res = await client.patch(
+            "/api/me/profile",
+            headers=stu_headers,
+            json={"full_name": "Riya Sharma", "roll_number": "CS-77"},
+        )
+        assert setup_res.status_code == 200, setup_res.text
+        assert setup_res.json()["full_name"] == "Riya Sharma"
+        assert setup_res.json()["needs_name_setup"] is False
+
+        # Teacher roster shows chosen name + saved GitHub email & GitHub ID
+        roster = (await client.get("/api/teacher/students", headers=t_headers)).json()
+        assert roster[0]["full_name"] == "Riya Sharma"
+        assert roster[0]["github_email"] == "riya.gh@example.com"
+        assert roster[0]["github_id"] == "98765432"
+
+        # 5. Rejection flow for a second GitHub user
+        fake_gh_2 = GitHubUserInfo(
+            github_id="11223344",
+            github_username="blocked-user",
+            github_email="blocked@example.com",
+            github_name="Blocked User",
+            avatar_url="",
+        )
+        monkeypatch.setattr(
+            auth_router,
+            "exchange_github_code",
+            lambda **kwargs: _async_return(fake_gh_2),
+        )
+        url_res3 = await client.get(f"/api/auth/github/url?redirect_uri={redirect_uri}")
+        state3 = parse_qs(urlsplit(url_res3.json()["url"]).query)["state"][0]
+        cb3 = await client.post(
+            "/api/auth/github/callback",
+            json={"code": "test-code", "state": state3, "redirect_uri": redirect_uri},
+        )
+        assert cb3.json()["status"] == "pending_approval"
+        reqs_after = (await client.get("/api/teacher/signup-requests", headers=t_headers)).json()
+        pending_2 = next(r for r in reqs_after if r["github_id"] == "11223344")
+        rej = await client.post(
+            f"/api/teacher/signup-requests/{pending_2['id']}/reject",
+            headers=t_headers,
+        )
+        assert rej.status_code == 200
+        assert rej.json()["status"] == "rejected"
+
+        url_res4 = await client.get(f"/api/auth/github/url?redirect_uri={redirect_uri}")
+        state4 = parse_qs(urlsplit(url_res4.json()["url"]).query)["state"][0]
+        cb4 = await client.post(
+            "/api/auth/github/callback",
+            json={"code": "test-code", "state": state4, "redirect_uri": redirect_uri},
+        )
+        assert cb4.json()["status"] == "rejected"
+    finally:
+        monkeypatch.delenv("GITHUB_CLIENT_ID", raising=False)
+        monkeypatch.delenv("GITHUB_CLIENT_SECRET", raising=False)
+        get_settings.cache_clear()
+
+
+async def _async_return(val):
+    return val
+
+
+@pytest.mark.asyncio
+async def test_dev_mode_github_simulator_fallback_when_keys_missing(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.core.config import get_settings
+
+    monkeypatch.delenv("GITHUB_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GITHUB_CLIENT_SECRET", raising=False)
+    get_settings.cache_clear()
+
+    try:
+        t_auth = await _register_teacher(client, "t_sim@class.local", "Prof. Sim", "tpass1")
+        t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
+
+        redirect_uri = "http://localhost:3005/auth/github/callback"
+        url_res = await client.get(f"/api/auth/github/url?redirect_uri={redirect_uri}")
+        assert url_res.status_code == 200, url_res.text
+        auth_url = url_res.json()["url"]
+        assert "/auth/github/dev" in auth_url
+        state = parse_qs(urlsplit(auth_url).query)["state"][0]
+
+        sim_res = await client.post(
+            "/api/auth/github/dev-simulate",
+            json={
+                "github_id": "555111222",
+                "github_username": "sim-student",
+                "github_email": "sim@example.com",
+                "github_name": "Sim Student",
+                "state": state,
+                "redirect_uri": redirect_uri,
+            },
+        )
+        assert sim_res.status_code == 200
+        assert sim_res.json()["status"] == "pending_approval"
+
+        reqs = (await client.get("/api/teacher/signup-requests", headers=t_headers)).json()
+        req_id = next(r["id"] for r in reqs if r["github_id"] == "555111222")
+        await client.post(f"/api/teacher/signup-requests/{req_id}/approve", headers=t_headers)
+
+        url_res2 = await client.get(f"/api/auth/github/url?redirect_uri={redirect_uri}")
+        state2 = parse_qs(urlsplit(url_res2.json()["url"]).query)["state"][0]
+        sim_res2 = await client.post(
+            "/api/auth/github/dev-simulate",
+            json={
+                "github_id": "555111222",
+                "github_username": "sim-student",
+                "github_email": "sim@example.com",
+                "github_name": "Sim Student",
+                "state": state2,
+                "redirect_uri": redirect_uri,
+            },
+        )
+        assert sim_res2.status_code == 200
+        assert sim_res2.json()["status"] == "authenticated"
+        assert sim_res2.json()["profile"]["needs_name_setup"] is True
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_teacher_edits_student_details_and_rbac(client: httpx.AsyncClient):
     t_auth = await _register_teacher(client, "t1@class.local", "Prof. One", "tpass1")
     t_headers = {"Authorization": f"Bearer {t_auth['access_token']}"}
 
-    # Teacher creates student using only name + password
     stu_create = await client.post(
         "/api/teacher/students",
         headers=t_headers,
-        json={"full_name": "Riya Sharma", "password": "init123", "roll_number": "CS-10"},
+        json={"full_name": "Riya Sharma", "password": "", "roll_number": "CS-10"},
     )
     assert stu_create.status_code == 201, stu_create.text
     stu = stu_create.json()
-    assert stu["password"] == "init123"
 
-    # Teacher can list students and see saved passwords
-    roster = await client.get("/api/teacher/students", headers=t_headers)
-    assert roster.status_code == 200
-    assert roster.json()[0]["password"] == "init123"
-
-    # Student logs in by name + password (no JWT, DB session token)
-    login_res = await client.post(
-        "/api/auth/login",
-        json={"identifier": "Riya Sharma", "password": "init123", "role": "student"},
-    )
-    assert login_res.status_code == 200
-    stu_headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+    s_login = await _login_student_demo(client, "Riya Sharma")
+    stu_headers = {"Authorization": f"Bearer {s_login['access_token']}"}
 
     # Student cannot access teacher endpoints
     assert (await client.get("/api/teacher/students", headers=stu_headers)).status_code == 403
@@ -113,27 +334,6 @@ async def test_teacher_creates_views_resets_student_passwords_and_rbac(client: h
     )
     assert dup_edit.status_code == 400
 
-    # Teacher resets student password
-    reset_res = await client.patch(
-        f"/api/teacher/students/{stu['id']}/password",
-        headers=t_headers,
-        json={"new_password": "newpass456"},
-    )
-    assert reset_res.status_code == 200
-    assert reset_res.json()["password"] == "newpass456"
-
-    # Old password rejected; new password works with updated email
-    old_login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "riya.verma@school.edu", "password": "init123", "role": "student"},
-    )
-    assert old_login.status_code == 401
-    new_login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "riya.verma@school.edu", "password": "newpass456", "role": "student"},
-    )
-    assert new_login.status_code == 200
-
 
 @pytest.mark.asyncio
 async def test_edit_topic_quiz_and_reset_student_attempt(client: httpx.AsyncClient):
@@ -145,11 +345,8 @@ async def test_edit_topic_quiz_and_reset_student_attempt(client: httpx.AsyncClie
         headers=t_headers,
         json={"full_name": "Kabir Mehta", "password": "k123", "roll_number": "CS-11"},
     )
-    s_login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "Kabir Mehta", "password": "k123", "role": "student"},
-    )
-    s_headers = {"Authorization": f"Bearer {s_login.json()['access_token']}"}
+    s_login = await _login_student_demo(client, "Kabir Mehta")
+    s_headers = {"Authorization": f"Bearer {s_login['access_token']}"}
 
     # Teacher creates draft topic without EOD cutoff
     created = await client.post(
@@ -346,16 +543,10 @@ async def test_class_doubts_board_visibility_and_teacher_explanation(client: htt
         json={"full_name": "Vikram Das", "password": "v123", "roll_number": "CS-22"},
     )
 
-    s1_login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "Ananya Rao", "password": "a123", "role": "student"},
-    )
-    s2_login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "Vikram Das", "password": "v123", "role": "student"},
-    )
-    s1_headers = {"Authorization": f"Bearer {s1_login.json()['access_token']}"}
-    s2_headers = {"Authorization": f"Bearer {s2_login.json()['access_token']}"}
+    s1_login = await _login_student_demo(client, "Ananya Rao")
+    s2_login = await _login_student_demo(client, "Vikram Das")
+    s1_headers = {"Authorization": f"Bearer {s1_login['access_token']}"}
+    s2_headers = {"Authorization": f"Bearer {s2_login['access_token']}"}
 
     # Student 1 posts a doubt while professor is away
     post_res = await client.post(
@@ -429,16 +620,10 @@ async def test_class_progress_peer_leaderboard_and_privacy(client: httpx.AsyncCl
         json={"full_name": "Rohan Kumar", "password": "r123", "roll_number": "CS-32"},
     )
 
-    s1_login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "Neha Singh", "password": "n123", "role": "student"},
-    )
-    s2_login = await client.post(
-        "/api/auth/login",
-        json={"identifier": "Rohan Kumar", "password": "r123", "role": "student"},
-    )
-    s1_headers = {"Authorization": f"Bearer {s1_login.json()['access_token']}"}
-    s2_headers = {"Authorization": f"Bearer {s2_login.json()['access_token']}"}
+    s1_login = await _login_student_demo(client, "Neha Singh")
+    s2_login = await _login_student_demo(client, "Rohan Kumar")
+    s1_headers = {"Authorization": f"Bearer {s1_login['access_token']}"}
+    s2_headers = {"Authorization": f"Bearer {s2_login['access_token']}"}
 
     topic = (
         await client.post(

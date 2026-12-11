@@ -15,7 +15,37 @@ export interface Profile {
   email: string;
   role: RoleType;
   roll_number: string | null;
+  github_id: string | null;
+  github_username: string | null;
+  github_email: string | null;
+  needs_name_setup: boolean;
   created_at: string;
+}
+
+export interface StudentSignupRequest {
+  id: string;
+  github_id: string;
+  github_username: string;
+  github_email: string;
+  github_name: string;
+  avatar_url: string;
+  status: "pending" | "approved" | "rejected";
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface GitHubCallbackResponse {
+  status: "authenticated" | "pending_approval" | "rejected";
+  access_token: string | null;
+  token_type: string;
+  profile: Profile | null;
+  request: StudentSignupRequest | null;
+}
+
+export interface SignupRequestApproveResponse {
+  request: StudentSignupRequest;
+  student: StudentAccount;
 }
 
 export interface StudentAccount extends Profile {
@@ -192,6 +222,7 @@ export interface TeacherMatrix {
   topics: TopicClassStats[];
   students: StudentRowStats[];
   stuck_alerts: StuckAlert[];
+  pending_signup_requests_count: number;
 }
 
 export interface TopicStudentSubmission {
