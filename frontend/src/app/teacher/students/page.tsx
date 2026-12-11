@@ -34,6 +34,7 @@ export default function ManageStudentsPage() {
   const [editRoll, setEditRoll] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [tableError, setTableError] = useState<string | null>(null);
+  const [cleaningUnlinked, setCleaningUnlinked] = useState(false);
 
   const loadData = useCallback(async () => {
     setFetching(true);
@@ -119,6 +120,28 @@ export default function ManageStudentsPage() {
     setStudents((prev) => prev.filter((s) => s.id !== stu.id));
   };
 
+  const handleCleanupUnlinked = async () => {
+    const count = students.filter((s) => !s.github_id).length;
+    if (
+      count === 0 ||
+      !window.confirm(
+        `Remove ${count} old unlinked student account(s) (and their past progress) from the roster and matrix?`
+      )
+    ) {
+      return;
+    }
+    setCleaningUnlinked(true);
+    setTableError(null);
+    try {
+      await api.deleteUnlinkedStudents();
+      setStudents((prev) => prev.filter((s) => Boolean(s.github_id)));
+    } catch (err) {
+      setTableError(err instanceof Error ? err.message : "Failed to remove unlinked accounts");
+    } finally {
+      setCleaningUnlinked(false);
+    }
+  };
+
   if (loading || !profile) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
@@ -129,6 +152,7 @@ export default function ManageStudentsPage() {
 
   const pendingRequests = requests.filter((r) => r.status === "pending");
   const rejectedRequests = requests.filter((r) => r.status === "rejected");
+  const unlinkedCount = students.filter((s) => !s.github_id).length;
 
   return (
     <AppShell profile={profile}>
@@ -273,11 +297,24 @@ export default function ManageStudentsPage() {
 
         {/* Roster & Saved GitHub Accounts Table */}
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 font-semibold text-base text-slate-900">
               <Users className="h-4 w-4 text-indigo-600" />
               Approved Student Roster &amp; GitHub Details ({students.length})
             </div>
+            {unlinkedCount > 0 && (
+              <button
+                type="button"
+                disabled={cleaningUnlinked}
+                onClick={handleCleanupUnlinked}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {cleaningUnlinked
+                  ? "Removing..."
+                  : `Remove ${unlinkedCount} Old Unlinked Account${unlinkedCount === 1 ? "" : "s"}`}
+              </button>
+            )}
           </div>
 
           {tableError && (

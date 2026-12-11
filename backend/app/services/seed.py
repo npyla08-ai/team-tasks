@@ -32,12 +32,12 @@ async def seed_demo_data(db: AsyncSession) -> None:
     db.add(teacher)
 
     demo_students = [
-        ("00000000-0000-0000-0000-000000000101", "Aarav Patel", "aarav@class.local", "CS-01", "pass101", "100101", "aarav-patel"),
-        ("00000000-0000-0000-0000-000000000102", "Maya Lin", "maya@class.local", "CS-02", "pass102", "100102", "maya-lin"),
-        ("00000000-0000-0000-0000-000000000103", "Sofia Garcia", "sofia@class.local", "CS-03", "pass103", "100103", "sofia-garcia"),
-        ("00000000-0000-0000-0000-000000000104", "Liam Chen", "liam@class.local", "CS-04", "pass104", "100104", "liam-chen"),
-        ("00000000-0000-0000-0000-000000000105", "Zara Khan", "zara@class.local", "CS-05", "pass105", "100105", "zara-khan"),
-        ("00000000-0000-0000-0000-000000000106", "Noah Brooks", "noah@class.local", "CS-06", "pass106", "100106", "noah-brooks"),
+        ("00000000-0000-0000-0000-000000000101", "Aarav Patel", "aarav@class.local", "CS-01", "", "100101", "aarav-patel"),
+        ("00000000-0000-0000-0000-000000000102", "Maya Lin", "maya@class.local", "CS-02", "", "100102", "maya-lin"),
+        ("00000000-0000-0000-0000-000000000103", "Sofia Garcia", "sofia@class.local", "CS-03", "", "100103", "sofia-garcia"),
+        ("00000000-0000-0000-0000-000000000104", "Liam Chen", "liam@class.local", "CS-04", "", "100104", "liam-chen"),
+        ("00000000-0000-0000-0000-000000000105", "Zara Khan", "zara@class.local", "CS-05", "", "100105", "zara-khan"),
+        ("00000000-0000-0000-0000-000000000106", "Noah Brooks", "noah@class.local", "CS-06", "", "100106", "noah-brooks"),
     ]
     student_objs: list[Profile] = []
     for sid, name, email, roll, pw, gh_id, gh_user in demo_students:

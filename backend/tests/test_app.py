@@ -242,8 +242,8 @@ async def test_dev_mode_github_simulator_fallback_when_keys_missing(
 ):
     from app.core.config import get_settings
 
-    monkeypatch.delenv("GITHUB_CLIENT_ID", raising=False)
-    monkeypatch.delenv("GITHUB_CLIENT_SECRET", raising=False)
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "")
     get_settings.cache_clear()
 
     try:
@@ -333,6 +333,13 @@ async def test_teacher_edits_student_details_and_rbac(client: httpx.AsyncClient)
         json={"email": "t1@class.local"},
     )
     assert dup_edit.status_code == 400
+
+    # Teacher can remove unlinked legacy student accounts without affecting teacher account
+    cleanup_res = await client.delete("/api/teacher/students/unlinked", headers=t_headers)
+    assert cleanup_res.status_code == 200
+    assert cleanup_res.json()["deleted"] == 1
+    assert (await client.get("/api/teacher/students", headers=t_headers)).json() == []
+    assert (await client.get("/api/me", headers=t_headers)).status_code == 200
 
 
 @pytest.mark.asyncio

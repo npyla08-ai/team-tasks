@@ -295,6 +295,9 @@ export const api = {
   deleteStudentAccount: (studentId: string) =>
     apiFetch<void>(`/api/teacher/students/${studentId}`, { method: "DELETE" }),
 
+  deleteUnlinkedStudents: () =>
+    apiFetch<{ deleted: number }>("/api/teacher/students/unlinked", { method: "DELETE" }),
+
   listSignupRequests: () => apiFetch<StudentSignupRequest[]>("/api/teacher/signup-requests"),
 
   approveSignupRequest: (

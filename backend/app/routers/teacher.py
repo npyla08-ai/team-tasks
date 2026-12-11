@@ -150,6 +150,19 @@ async def reset_student_password(
     return StudentAccountOut.model_validate(student)
 
 
+@router.delete("/students/unlinked")
+async def delete_unlinked_students(
+    _: Profile = Depends(require_teacher),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Remove all legacy student accounts that are not linked to a GitHub ID."""
+    res = await db.execute(
+        delete(Profile).where(Profile.role == "student", Profile.github_id.is_(None))
+    )
+    await db.commit()
+    return {"deleted": int(res.rowcount or 0)}
+
+
 @router.delete("/students/{student_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_student_account(
     student_id: str,
